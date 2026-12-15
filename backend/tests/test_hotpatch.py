@@ -214,3 +214,132 @@ def test_patched_hud_that_connects_is_kept(env, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(hotpatch.loop(notify, lambda: True))
     assert (root / "app/dist/renderer.js").read_text() == "new" and "patch 1" in notes[0]["text"]
+
+
+# ------------------------------------------------------------------ the update screen (update-ui.ts)
+
+
+def _run_loop(monkeypatch, hud=True, stop_after=2):
+    """Run hotpatch.loop() until it has sent stop_after messages; return them."""
+    import asyncio
+
+    monkeypatch.setattr(hotpatch, "HEALTHY_AFTER", 0)
+    monkeypatch.setattr(hotpatch, "HUD_WAIT", 0)
+    monkeypatch.setattr(hotpatch, "check_now", lambda: "")
+    sent = []
+
+    async def notify(m):
+        sent.append(m)
+        if len(sent) >= stop_after:
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(hotpatch.loop(notify, lambda: hud))
+    return sent
+
+
+def test_update_view_follows_staged_then_trial_then_idle(env, monkeypatch):
+    key, root = env
+    assert hotpatch.update_view()["phase"] == "idle"
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}, n=4))
+    view = hotpatch.update_view()
+    assert view == {"type": "update", "phase": "ready", "patch": 4, "notes": "test fix"}
+    assert hotpatch.can_apply_now() == ""
+    hotpatch.boot(root)
+    view = hotpatch.update_view()
+    assert view["phase"] == "finishing" and view["patch"] == 4 and view["wait"] >= hotpatch.HEALTHY_AFTER
+    assert "no update waiting" in hotpatch.can_apply_now()
+    hotpatch.mark_healthy()
+    assert hotpatch.update_view()["phase"] == "idle"
+
+
+def test_loop_tells_the_screen_the_update_is_done(env, monkeypatch):
+    key, root = env
+    monkeypatch.setattr(hotpatch, "ROOT", root)
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}))
+    hotpatch.boot(root)
+    notice, update = _run_loop(monkeypatch)
+    assert notice["type"] == "notice"
+    assert update["type"] == "update" and update["phase"] == "done" and update["patch"] == 1
+
+
+def test_loop_tells_the_screen_about_a_rollback(env, monkeypatch):
+    key, root = env
+    (root / "app" / "dist").mkdir(parents=True)
+    (root / "app" / "dist" / "renderer.js").write_text("old")
+    monkeypatch.setattr(hotpatch, "ROOT", root)
+    hotpatch.stage(*make(key, {"app/dist/renderer.js": "broken"}))
+    hotpatch.boot(root)
+    notice, update = _run_loop(monkeypatch, hud=False)
+    assert update["phase"] == "rolled_back" and "didn't work" in update["text"]
+    assert (root / "app/dist/renderer.js").read_text() == "old"
+
+
+def test_a_rollback_at_boot_shows_the_screen_then_says_so(env, monkeypatch):
+    key, root = env
+    monkeypatch.setattr(hotpatch, "ROOT", root)
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}))
+    for _ in range(5):
+        hotpatch.boot(root)  # never got healthy: the fourth start rolls it back
+    view = hotpatch.update_view()
+    assert view["phase"] == "finishing" and view.get("rolled_back")
+    _, update = _run_loop(monkeypatch)
+    assert update["phase"] == "rolled_back"
+    assert hotpatch.update_view()["phase"] == "idle"
+
+
+def test_a_new_patch_found_while_running_offers_apply_now(env, monkeypatch):
+    key, root = env
+    monkeypatch.setattr(hotpatch, "HEALTHY_AFTER", 0)
+    raw, sig, zb = make(key, {"backend/app/x.py": "VALUE = 2\n"}, n=2)
+
+    def found():
+        hotpatch.stage(raw, sig, zb)
+        return "Update 2 is ready and applies on the next restart."
+
+    monkeypatch.setattr(hotpatch, "check_now", found)
+    import asyncio
+
+    sent = []
+
+    async def notify(m):
+        sent.append(m)
+        if len(sent) >= 2:
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(hotpatch.loop(notify, lambda: True))
+    assert sent[1] == {"type": "update", "phase": "ready", "patch": 2, "notes": "test fix"}
+
+
+def test_apply_now_is_refused_when_off_or_mid_trial(env, monkeypatch):
+    key, root = env
+    assert hotpatch.can_apply_now()  # nothing staged
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}, n=1))
+    hotpatch.boot(root)  # patch 1 now on trial
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 3\n"}, n=2))
+    assert "still being checked" in hotpatch.can_apply_now()
+    monkeypatch.setenv("JARVIS_HOTPATCH", "off")
+    assert "off" in hotpatch.can_apply_now() and hotpatch.update_view()["phase"] == "idle"
+
+
+def test_restart_backend_only_in_an_installed_copy(env, monkeypatch):
+    monkeypatch.delenv("ZUVO_PACKAGED")
+    with pytest.raises(RuntimeError):
+        hotpatch.restart_backend()
+
+
+def test_restart_backend_asks_for_a_normal_shutdown(env, monkeypatch):
+    import signal
+    import threading
+
+    raised = threading.Event()
+    exited = []
+    monkeypatch.setattr(signal, "raise_signal", lambda sig: raised.set())
+    monkeypatch.setattr(hotpatch.os, "_exit", lambda code: exited.append(code))
+    hotpatch.restart_backend(delay=0, hard_after=0.05)
+    assert raised.wait(2)
+    for t in threading.enumerate():
+        if t.name == "hotpatch-restart":
+            t.join(2)
+    assert exited == [3]  # and a hard exit if the normal one hangs

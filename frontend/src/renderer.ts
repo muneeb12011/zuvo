@@ -409,7 +409,7 @@ function connect() {
   const url = cfg.backend.replace(/^http/, "ws") + `/ws/agent?token=${encodeURIComponent(cfg.token)}`;
   const sock = new WebSocket(url);
   ws = sock;
-  sock.onopen = () => { retryMs = 1000; setState("idle", "Ready"); };
+  sock.onopen = () => { retryMs = 1000; setState("idle", "Ready"); updSocket(true); };
   sock.onmessage = (ev) => handle(JSON.parse(ev.data));
   sock.onclose = (ev) => {
     setBusy(false);
@@ -418,6 +418,7 @@ function connect() {
       return;
     }
     setState("offline", "Waiting for my backend");
+    updSocket(false); // the update screen keeps showing through a restart (update-ui.ts)
     setTimeout(connect, retryMs);
     retryMs = Math.min(retryMs * 2, 8000);
   };
@@ -1928,6 +1929,7 @@ function submitText(text: string, voice: boolean) {
 
 function handle(m: any) {
   proofHandle(m); // proof cards, receipts and the speed page (proof-ui.ts)
+  updHandle(m); // "Updating Zuvo, one moment" and the Update ready bar (update-ui.ts)
   traceHandle(m); // the Trace view and its alerts (trace-ui.ts)
   officeHandle(m); // the speed meter and Settings > Office & sales (office-ui.ts)
   ckHandle(m); // Settings > Check everything (checkup-ui.ts)

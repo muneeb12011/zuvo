@@ -165,6 +165,7 @@ HUD_ACTIONS = Literal[
     "provider_test",
     "provider_save",
     "hotpatch_check",
+    "hotpatch_apply_now",
     "provider_models",
     "connection_save",
     "connection_enable",

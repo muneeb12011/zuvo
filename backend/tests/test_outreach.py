@@ -118,7 +118,7 @@ def test_plan_picks_the_best_fresh_posts_with_a_link():
 def test_plan_can_be_limited_to_one_site_and_to_newer_posts():
     seed()
     assert [p["company"] for p in outreach.plan(10, platform="reddit")] == ["Beta"]
-    assert outreach.plan(10, max_age_days=0.5, platform="hn")[0]["company"] == "Acme"
+    assert outreach.plan(10, max_age_days=2, platform="hn")[0]["company"] == "Acme"  # 2, not 0.5: a run that crosses midnight must still pass
 
 
 def test_an_unfinished_plan_frees_its_posts_after_a_while():

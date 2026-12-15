@@ -836,6 +836,13 @@ async def agent_ws(websocket: WebSocket, token: str = ""):
     if team_manager:
         for t in _safe(team_manager.list, [], "teams")[:4]:
             await hub.send(websocket, {"type": "team", "team": t})
+    # The update screen (update-ui.ts): "Updating Zuvo, one moment" while a just-applied patch is on trial, or the
+    # "Update ready" bar when one is waiting.
+    from . import hotpatch
+
+    update = _safe(hotpatch.update_view, None, "update")
+    if update and update.get("phase") != "idle":
+        await hub.send(websocket, update)
 
     try:
         while True:
@@ -1172,7 +1179,7 @@ def learning_endpoint(x_jarvis_token: str | None = Header(default=None)):
     """Everything Zuvo has learned, in one place: your rules, standing preferences, lessons, pitfalls from failures,
     compiled shortcuts, and the run numbers the intelligence benchmark reads (INTELLIGENCE-2.md)."""
     _check_http_token(x_jarvis_token)
-    from . import constraints, experience, intel_bench, standing_prefs
+    from . import compiler, constraints, experience, intel_bench, standing_prefs
 
     return {"rules": constraints.public_list(), "prefs": standing_prefs.all_prefs(), "lessons": learning.public_list(),
             "experience": experience.public(), "compiled": compiler.public_list(), "bench": intel_bench.last()}
@@ -1743,6 +1750,28 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
                 msg = f"Couldn't check for updates: {e}"
             await hub.send(ws, {"type": "notice", "level": "info", "text": msg})
             await hub.send(ws, {"type": "settings", "settings": settings.current()})
+            view = hotpatch.update_view()
+            if view["phase"] == "ready":
+                await hub.send(ws, view)
+        elif name == "hotpatch_apply_now":
+            # "Apply now" on the update bar: every HUD shows the update screen, then the backend restarts and the
+            # watchdog's start puts the patch in (hotpatch.restart_backend).
+            from . import hotpatch
+
+            view = hotpatch.update_view()
+            base = {"type": "update", "patch": view.get("patch", 0), "notes": view.get("notes", "")}
+            why = hotpatch.can_apply_now()
+            if why:
+                await hub.send(ws, {"type": "update", "phase": "idle", "text": why})
+            elif agent.busy:
+                await hub.send(ws, base | {"phase": "ready",
+                                           "text": "I'm in the middle of a task. Let it finish or stop it, then apply the update."})
+            else:
+                await hub.broadcast(base | {"phase": "applying"})
+                try:
+                    hotpatch.restart_backend()
+                except Exception as e:
+                    await hub.broadcast(base | {"phase": "ready", "text": f"Couldn't restart to update: {e}"})
         elif name == "set_activity":
             activity.set_enabled(bool(args.get("enabled")))
             await hub.broadcast({"type": "activity", "enabled": activity.enabled()})

@@ -271,17 +271,87 @@ async def loop(notify, hud_connected=None) -> None:
         if not hud_connected():
             logger.warning("The patched HUD didn't connect in %.0fs; putting the old files back", HUD_WAIT)
             await asyncio.to_thread(rollback, ROOT, "the HUD didn't start")
+    finished = update_view()
     note = mark_healthy()
     if note:
         await notify({"type": "notice", "level": "info", "text": note})
+    if finished["phase"] == "finishing":
+        # The HUD's "Updating Zuvo" screen closes on this (update-ui.ts).
+        rolled = finished.get("rolled_back")
+        await notify({"type": "update", "phase": "rolled_back" if rolled else "done", "patch": finished.get("patch", 0),
+                      "notes": finished.get("notes", ""), "text": note})
     while True:
         try:
             msg = await asyncio.to_thread(check_now)
             if msg.startswith("Update "):
                 await notify({"type": "notice", "level": "info", "text": msg})
+                await notify(update_view())
         except Exception as e:
             logger.warning("Hot patch check failed: %s", e)
         await asyncio.sleep(CHECK_EVERY)
+
+
+# ------------------------------------------------------------------ what the HUD shows (update-ui.ts)
+
+
+def update_view() -> dict:
+    """The HUD's update screen state:
+
+      finishing    a patch was just swapped in at this start (or just rolled back) and is on its 20-second trial;
+                   the HUD shows "Updating Zuvo, one moment" until the "done" / "rolled_back" event from loop()
+      ready        a patch is downloaded and checked; the HUD offers "Apply now" (about 30 seconds) or "Later"
+      idle         nothing to show
+    """
+    if not enabled():
+        return {"type": "update", "phase": "idle"}
+    st = state()
+    tr = st.get("trial")
+    if tr and tr.get("version") == app_version():
+        return {"type": "update", "phase": "finishing", "patch": tr.get("patch", 0), "notes": tr.get("notes", ""),
+                "wait": HEALTHY_AFTER + (HUD_WAIT if trial_touches_hud() else 0)}
+    rb = st.get("last_rollback")
+    if rb:
+        return {"type": "update", "phase": "finishing", "patch": rb.get("patch", 0), "notes": "", "rolled_back": True,
+                "wait": HEALTHY_AFTER}
+    sg = st.get("staged")
+    if sg and sg.get("version") == app_version():
+        return {"type": "update", "phase": "ready", "patch": sg.get("patch", 0), "notes": sg.get("notes", "")}
+    return {"type": "update", "phase": "idle"}
+
+
+def can_apply_now() -> str:
+    """'' when "Apply now" may restart the backend to put the staged patch in, else the reason it can't."""
+    if not enabled():
+        return "Updates are off on this copy."
+    st = state()
+    sg = st.get("staged")
+    if not sg or sg.get("version") != app_version():
+        return "There's no update waiting."
+    if st.get("trial"):
+        return "The last update is still being checked. Try again in a minute."
+    return ""
+
+
+def restart_backend(delay: float = 1.5, hard_after: float = 10.0) -> None:
+    """Stop this backend so the HUD's watchdog (runtime.ts) starts it again, which runs `hotpatch boot` first and so
+    swaps the staged patch in. A normal Ctrl+C-style shutdown first (databases closed, jobs saved), and a hard exit
+    if that hasn't finished in hard_after seconds. Only for installed copies: a source checkout has no watchdog."""
+    import signal
+
+    def go():
+        time.sleep(delay)
+        logger.info("Restarting the backend to apply an update")
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except Exception:
+            logger.warning("Graceful restart failed; exiting now", exc_info=True)
+            os._exit(3)
+        time.sleep(hard_after)
+        os._exit(3)
+
+    if os.environ.get("ZUVO_PACKAGED") != "1":
+        raise RuntimeError("only an installed copy can restart itself")
+    threading.Thread(target=go, name="hotpatch-restart", daemon=True).start()
 
 
 # ------------------------------------------------------------------ apply / trial / rollback (before the backend starts)
