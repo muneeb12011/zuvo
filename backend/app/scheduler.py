@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 
-from . import config, memory
+from . import config, languages, memory
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +124,41 @@ def _part_of_day(hour: int) -> str:
     return "Good evening"
 
 
+def _part_of_day_ur(hour: int) -> str:
+    if 5 <= hour < 12:
+        return "صبح بخیر"
+    if 17 <= hour < 22:
+        return "شام بخیر"
+    return "السلام علیکم"
+
+
+def _clock(ts: dt.datetime) -> str:
+    return ts.strftime("%I:%M").lstrip("0")
+
+
+def _greeting_ur(now: dt.datetime, who: str) -> str:
+    """The same briefing in Urdu, for Urdu mode (the language lock: the greeting is a reply too)."""
+    parts = [f"{_part_of_day_ur(now.hour)} {who}۔ ابھی {_clock(now)} بجے ہیں۔"]
+    if config.HOME_CITY:
+        try:
+            from .tools.web import weather_brief
+
+            brief = weather_brief(config.HOME_CITY, lang="ur")
+            if brief:
+                parts.append(f"{config.HOME_CITY} میں {brief}۔")
+        except Exception:
+            pass
+    pending = memory.pending_reminders()
+    today_end = dt.datetime.combine(now.date(), dt.time(23, 59)).timestamp()
+    today = [r for r in pending if r["due_at"] <= today_end]
+    if today:
+        nxt = today[0]
+        when = _clock(dt.datetime.fromtimestamp(nxt["due_at"]))
+        more = f"، اور اس کے بعد {len(today) - 1} اور" if len(today) > 1 else ""
+        parts.append(f"اگلی یاد دہانی {when} بجے: {nxt['text']}{more}۔")
+    return " ".join(parts)
+
+
 def build_greeting(force: bool = False) -> str | None:
     """A short spoken briefing, at most once per few hours. No LLM call."""
     now = dt.datetime.now()
@@ -133,6 +168,8 @@ def build_greeting(force: bool = False) -> str | None:
     memory.kv_set("last_greeting", str(time.time()))
 
     who = config.USER_NAME or config.address()
+    if languages.reply_language() == "ur":
+        return _greeting_ur(now, who)
     parts = [f"{_part_of_day(now.hour)}, {who}. It's {now.strftime('%I:%M %p').lstrip('0')}."]
     if config.HOME_CITY:
         try:

@@ -43,6 +43,7 @@ from . import (
     friendly_errors,
     grounding,
     guard,
+    languages,
     latency,
     memories,
     memory,
@@ -108,6 +109,9 @@ Hook = Callable[[dict], Awaitable[str | None]]
 
 # Screen actions that look at the screen after themselves; several in one turn are chained (see _loop).
 _CHAIN_TOOLS = {"click_element", "click", "type_text", "press_keys", "scroll", "drag", "wait"}
+# Screen actions that are safe to try again after a refusal (nothing was typed or sent). A failed send keeps its own
+# careful path (contracts.py): reported as not done, never retried blindly, so nobody gets a message twice.
+_POINTING_TOOLS = {"click_element", "click", "click_text", "scroll", "drag"}
 MAX_ATTACHED_PICTURES = 4  # pictures kept in the conversation for follow-ups
 _LOOKUP_PREFIXES = ("list_", "get_", "read_", "find_", "recall", "search_", "lead_detail", "ai_agent")
 _LOOKUPS = {
@@ -355,6 +359,7 @@ class Agent:
         self._checks = 0
         self._lang_retry = False
         self._msg_retry = False
+        self._finish_nudges = 0
         self.current_goal = text
         recipients.set_goal(text)  # whose names the user's own words give (recipients.py)
         self._xp = experience.RunLog()  # what failed / was declined in this request (experience.py)
@@ -763,13 +768,25 @@ class Agent:
 
             if not turn.tool_calls:
                 draft = reply_clean.clean(turn.text or "") or "Done."
-                if reply_clean.wrong_language(draft) and not getattr(self, "_lang_retry", False):
-                    # Seen on the PC: a reply in Chinese. Ask once for the same reply in the user's language.
-                    self._lang_retry = True
-                    lang = "English" if standing_prefs.english_only() or config.LANGUAGE == "en" else "English or Urdu"
+                undone = self._undone_screen_steps()
+                if (undone and getattr(self, "_finish_nudges", 0) < 2 and self.allow_gui
+                        and not contracts.admits_failure(draft)):
+                    # Seen on the PC (quiz, 2026-12-06): a click was refused because the page had changed, the rest
+                    # of the chain was skipped, and the next answer just said it was done. Look again and finish.
+                    self._finish_nudges += 1
+                    logger.info("run %s: answer held back, screen steps not done: %s", run_id, undone)
                     self.history.append({"role": "user", "text": (
-                        f"[Your last reply was not in {lang}. Write the same reply again, only in {lang}, with no "
-                        "notes about your thinking.]")})
+                        f"[Not finished: {undone} did not happen (the screen had changed or the click was refused). "
+                        "Look at the current screen and finish exactly what the user asked, one action at a time, "
+                        "checking each result. If it really can't be done, say exactly what is left undone and why.]")})
+                    continue
+                foreign = reply_clean.wrong_language(draft)
+                if (foreign or languages.mismatch(draft)) and not getattr(self, "_lang_retry", False):
+                    # Seen on the PC: a reply in Chinese, and Urdu replies in English mode. The user picks one
+                    # language (English or Urdu) and every reply is in it: ask once for the same reply in it.
+                    self._lang_retry = True
+                    logger.info("run %s: reply rewritten into %s", run_id, languages.name())
+                    self.history.append({"role": "user", "text": languages.fix_note()})
                     continue
                 issues = msgcheck.review(draft) if not self._msg_retry else ""
                 if issues:
@@ -1016,6 +1033,21 @@ class Agent:
             if tool.confirmation_reason(call.args):
                 return False
         return True
+
+    def _undone_screen_steps(self) -> str:
+        """Screen actions from the last tool step that failed or were skipped ('' when they all worked). Read just after
+        the model's final answer was added to history: the tool results right before it are that last step."""
+        i = len(self.history) - 1
+        while i >= 0 and self.history[i].get("role") == "assistant" and not self.history[i].get("tool_calls"):
+            i -= 1
+        failed: list[str] = []
+        while i >= 0 and self.history[i].get("role") == "tool":
+            m = self.history[i]
+            if m.get("name") in _POINTING_TOOLS and guard.is_error(m.get("content", "")):
+                failed.append(str(m.get("name")))
+            i -= 1
+        failed.reverse()
+        return ", ".join(dict.fromkeys(failed))
 
     def _is_gui(self, call: ToolCall) -> bool:
         return call.name in _CHAIN_TOOLS and call.name in self.tools

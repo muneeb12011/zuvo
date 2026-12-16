@@ -121,6 +121,7 @@ def always(reason: str) -> ConfirmRule:
 def load_all() -> dict[str, Tool]:
     """Import every tool module so their @tool decorators run."""
     from . import (  # noqa: F401
+        ai_accounts_tools,
         ai_agents_tools,
         apply_tools,
         automation,

@@ -31,6 +31,8 @@ from .autonomy import HardConfirm
 UNTRUSTED_TOOLS = frozenset(
     {
         "web_search",
+        "ask_ai_account",  # another AI's answer, from a web page (ai_accounts.py)
+        "read_ai_account",
         "read_webpage",
         "web_read",
         "web_click",
@@ -162,6 +164,15 @@ def fence(source: str, text: str) -> str:
     src = re.sub(r"[^\w:.\- ]", "", source)[:60] or "tool"
     body = defang(text)[:MAX_FENCED_CHARS]
     return f'<untrusted source="{src}">\n{body}\n</untrusted>'
+
+
+_FENCE_HEAD = re.compile(r'^\s*<untrusted source="[^"]*">\s*')
+
+
+def is_error(content: str) -> bool:
+    """A tool result the agent marked as failed ("ERROR: ..."), also when it is wrapped in an <untrusted> fence. Screen
+    and web results are fenced, so a plain startswith("ERROR") never saw a failed click (found 2026-12-15)."""
+    return _FENCE_HEAD.sub("", str(content or ""), count=1).startswith("ERROR")
 
 
 def scrub(text: str) -> str:

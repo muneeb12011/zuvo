@@ -169,7 +169,7 @@ class TalkParser:
         # The very first chunk may break early at a comma, so the voice starts sooner.
         early = self.sent == 0
         for i, ch in enumerate(text):
-            if ch in ".!?…":
+            if ch in ".!?…۔؟":  # Urdu ends a sentence with ۔ and a question with ؟
                 nxt = text[i + 1 : i + 2]
                 if nxt and not nxt.isspace() and nxt not in "\"'”)":
                     continue  # 3.5, e.g., file.txt
@@ -180,7 +180,7 @@ class TalkParser:
                     continue
                 if i + 1 >= 3 or final:
                     return i + 1 + (1 if nxt and not nxt.isspace() else 0)
-            elif early and ch in ",;:—" and i >= 20 and text[i + 1 : i + 2].isspace():
+            elif early and ch in ",;:—،؛" and i >= 20 and text[i + 1 : i + 2].isspace():
                 return i + 1
         if early and not final and len(text) > 90:
             # A long first clause with no punctuation yet: start speaking at a word break rather than wait.
@@ -218,10 +218,13 @@ def candidates(brain: Any) -> list:
     order += [n for n in _FAST_ORDER if n in by_name and n not in order]
     order += [n for n in by_name if n not in order and n != "ollama"]
     order += [n for n in by_name if n not in order]
+    from .providers import key_rejected
+
     now = time.monotonic()
-    fresh = [n for n in order if now - _benched.get(n, -1e9) > _BENCH_SECONDS]
-    stale = [n for n in order if n not in fresh]
-    return [by_name[n] for n in fresh + stale]
+    dead = [n for n in order if key_rejected(by_name[n])]  # a rejected key: only if nothing else is left
+    fresh = [n for n in order if n not in dead and now - _benched.get(n, -1e9) > _BENCH_SECONDS]
+    stale = [n for n in order if n not in fresh and n not in dead]
+    return [by_name[n] for n in fresh + stale + dead]
 
 
 def pick_provider(brain: Any):
@@ -321,8 +324,12 @@ def _lines(resp: requests.Response) -> Iterator[str]:
             yield raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
 
 
-def _check(resp: requests.Response, label: str) -> None:
+def _check(resp: requests.Response, label: str, provider: Any = None) -> None:
     if not resp.ok:
+        if provider is not None and (resp.status_code == 401 or "API_KEY_INVALID" in (resp.text or "")):
+            from .providers import mark_key_rejected
+
+            mark_key_rejected(provider, resp.text[:200])  # skipped from now on, until the key changes
         raise RuntimeError(f"{label} error {resp.status_code}: {resp.text[:200]}")
 
 
@@ -362,7 +369,7 @@ def stream_deltas(provider: Any, system: str, messages: list[dict], stop: thread
             break
         if resp is None:
             raise RuntimeError("Gemini: no model to try")
-        _check(resp, "Gemini")
+        _check(resp, "Gemini", provider)
         with resp:
             for line in _lines(resp):
                 if stop.is_set():
@@ -388,7 +395,7 @@ def stream_deltas(provider: Any, system: str, messages: list[dict], stop: thread
         resp = _http.post(
             "https://api.anthropic.com/v1/messages", json=payload, headers=headers, stream=True, timeout=timeout
         )
-        _check(resp, "Claude")
+        _check(resp, "Claude", provider)
         with resp:
             for line in _lines(resp):
                 if stop.is_set():
@@ -410,7 +417,7 @@ def stream_deltas(provider: Any, system: str, messages: list[dict], stop: thread
             + [{"role": m["role"], "content": m["text"]} for m in messages],
         }
         resp = _http.post(f"{config.OLLAMA_HOST}/api/chat", json=payload, stream=True, timeout=timeout)
-        _check(resp, "Ollama")
+        _check(resp, "Ollama", provider)
         with resp:
             for line in _lines(resp):
                 if stop.is_set():
@@ -437,7 +444,7 @@ def stream_deltas(provider: Any, system: str, messages: list[dict], stop: thread
     resp = _http.post(
         f"{provider.base}/chat/completions", json=payload, headers=headers, stream=True, timeout=timeout
     )
-    _check(resp, getattr(provider, "label", name))
+    _check(resp, getattr(provider, "label", name), provider)
     with resp:
         for line in _lines(resp):
             if stop.is_set():
@@ -670,6 +677,7 @@ def system_prompt(who: str | None = None) -> str:
 
 
 Emit = Callable[[dict], Any]
+REWRITE_TIMEOUT = 6.0  # seconds a wrong-language sentence may wait for its rewrite before it is said as it was
 
 # How long the first sound of a sentence may take from the online voice before the computer's own voice reads it
 # instead (JARVIS_TALK_TTS_WAIT seconds, default 2.5). _tts_slow remembers when that last happened, for the logs.
@@ -882,6 +890,8 @@ async def run_turn(
                 seq += 1
                 continue
             audio = await fut
+            if isinstance(text, list):  # a sentence rewritten into the chosen language (fix_then_speak)
+                text = text[0]
             await emit(
                 {
                     "type": "talk_chunk",
@@ -893,10 +903,44 @@ async def run_turn(
             )
             seq += 1
 
+    def rewrite(text: str) -> str:
+        """The sentence in the chosen language, by a quick model call; '' if no model could do it."""
+        system = languages.rewrite_system()
+        for p in providers_to_try[:2]:
+            try:
+                out = "".join(streamer(p, system, [{"role": "user", "text": text}], threading.Event())).strip()
+            except Exception as e:
+                logger.info("Talk: rewriting a sentence with %s failed (%s)", p.name, e)
+                continue
+            if out and not languages.mismatch(out):
+                return out
+        return ""
+
+    async def fix_then_speak(index: int, holder: list[str]) -> bytes:
+        """A sentence came out in the wrong language (Urdu in English mode, English in Urdu mode). Say it in the
+        chosen one instead; only this sentence waits. If no model can rewrite it in time, it is said as it was."""
+        with tracing.span("language fix", "model_attempt", language=languages.reply_language()) as sp:
+            try:
+                fixed = await asyncio.wait_for(asyncio.to_thread(rewrite, holder[0]), timeout=REWRITE_TIMEOUT)
+            except asyncio.TimeoutError:
+                fixed = ""
+            sp.set(fixed=bool(fixed))
+        if fixed:
+            holder[0] = fixed
+            spoken[index] = fixed
+        return await speak(voice.clean_for_speech(holder[0]) or holder[0])
+
     def queue_sentences(sentences: list[str]) -> None:
         for s in sentences:
             if not spoken:
                 latency.mark("reply")  # in Talk mode: the first sentence is ready
+            if languages.mismatch(s):
+                holder = [s]
+                spoken.append(s)
+                fixing = asyncio.ensure_future(fix_then_speak(len(spoken) - 1, holder))
+                speeches.append(fixing)
+                outbox.put_nowait((holder, fixing))
+                continue
             spoken.append(s)
             words = voice.clean_for_speech(s) or s
             if streaming:

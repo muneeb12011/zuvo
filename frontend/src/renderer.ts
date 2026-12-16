@@ -1930,6 +1930,7 @@ function submitText(text: string, voice: boolean) {
 function handle(m: any) {
   proofHandle(m); // proof cards, receipts and the speed page (proof-ui.ts)
   updHandle(m); // "Updating Zuvo, one moment" and the Update ready bar (update-ui.ts)
+  acctHandle(m); // AI Accounts: the user's ChatGPT, Claude, Gemini... web accounts (accounts-ui.ts)
   traceHandle(m); // the Trace view and its alerts (trace-ui.ts)
   officeHandle(m); // the speed meter and Settings > Office & sales (office-ui.ts)
   ckHandle(m); // Settings > Check everything (checkup-ui.ts)

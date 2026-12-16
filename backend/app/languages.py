@@ -72,46 +72,129 @@ def speech_runs(text: str) -> list[tuple[str, str]]:
     return [(s, t) for s, t in out]
 
 
-def rules(spoken: bool) -> str:
-    """The language instruction for the system prompt. Empty when only English is in use and nothing needs saying."""
-    from . import standing_prefs
+def reply_language() -> str:
+    """The one language Zuvo replies in: "en" or "ur".
 
+    It is the language chosen in Talk's "I speak" switch (config.LANGUAGE), which saying "talk in English" or
+    "Urdu mein baat karo" also flips. Only JARVIS_REPLY_LANGUAGE=en in backend/.env forces English. An "English
+    only" preference saved by older versions (standing_prefs.json) is ignored: on the PC it kept Urdu mode
+    answering in English (2026-12-15)."""
+    import os
+
+    if os.environ.get("JARVIS_REPLY_LANGUAGE", "").strip().lower() == "en":
+        return "en"
+    return "ur" if config.LANGUAGE == "ur" else "en"
+
+
+def name(lang: str | None = None) -> str:
+    return "Urdu" if (lang or reply_language()) == "ur" else "English"
+
+
+# ------------------------------------------------------------------ is this text in the chosen language?
+
+# Things that stay exactly as they are in any language, so they never count for or against one: code, links,
+# e-mail addresses, file paths and names, quoted text (someone else's words, a subject line), and words with digits
+# or underscores (IDs, model names).
+_EXACT = re.compile(
+    r"```.*?```|`[^`\n]*`"
+    r"|https?://\S+|www\.\S+"
+    r"|[\w.+-]+@[\w-]+\.[\w.]+"
+    r"|[A-Za-z]:[\\/][^\s]*|(?:~|\.{1,2})?/[\w.-]+(?:/[\w.-]+)+"
+    r"|\b[\w-]+\.(?:[a-z0-9]{2,5})\b"
+    r'|"[^"\n]{1,200}"|“[^”\n]{1,200}”|«[^»\n]{1,200}»'
+    r"|\b\w*[\d_]\w*\b",
+    re.S,
+)
+
+# Common Roman Urdu words. Left out on purpose: words that are also everyday English (main, me, the, to, so, he,
+# hi, us, hum, bin, par), so an English sentence is never taken for Urdu.
+_ROMAN_URDU = frozenset(
+    "hai hain hay kya kia nahi nahin nhi nai mein mujhe mujhy aap apka apki apko tum tumhe tumhara karo karna kardo "
+    "kar raha rahi rahe gaya gayi gaye hoga hogi tha thi ka ki ke ko se bhi aur theek thik acha accha achha ji jee "
+    "haan bas abhi sab kuch koi yeh woh wo kaise kese kyun kyon kab kahan jab tab phir hamara mera meri tera teri "
+    "bohat bahut zaroor shukriya batao bata dekho dekh chalo chal wala wali wale diya diye liya liye".split()
+)
+
+
+def _strip_exact(text: str) -> str:
+    return _EXACT.sub(" ", text or "")
+
+
+def roman_urdu_share(text: str) -> float:
+    """Share of the words that are Roman Urdu (0..1); 0 for fewer than three words."""
+    words = re.findall(r"[a-z']+", _strip_exact(text).lower())
+    if len(words) < 3:
+        return 0.0
+    hits = sum(1 for w in words if w in _ROMAN_URDU)
+    return hits / len(words) if hits >= 2 else 0.0
+
+
+def mismatch(text: str, lang: str | None = None) -> bool:
+    """True when `text` is clearly not in the chosen language: Urdu (in either script) while English is chosen, or
+    English / Roman Urdu while Urdu is chosen. Names, paths, links, code and quotes don't count, and very short
+    text ("OK.", "Chrome.") never counts as wrong."""
+    import os
+
+    if os.environ.get("JARVIS_INTEL", "on") == "off":
+        return False
+    lang = lang or reply_language()
+    body = _strip_exact(text)
+    urdu = len(_URDU.findall(body))
+    latin = len(_LATIN.findall(body))
+    if lang == "en":
+        # Urdu script is wrong in English mode at any length ("ہاں جی"); Roman Urdu needs a few words to be sure.
+        if urdu >= 3 and urdu / (urdu + latin) > 0.2:
+            return True
+        return urdu + latin >= 8 and roman_urdu_share(body) >= 0.3
+    if urdu + latin < 8:
+        return False
+    # Urdu chosen: app and site names in an Urdu sentence are fine; a sentence that is mostly Latin letters is not.
+    return urdu / (urdu + latin) < 0.4
+
+
+def fix_note(lang: str | None = None) -> str:
+    """What the agent is told when its reply came out in the wrong language (agent.py asks once)."""
+    lang = lang or reply_language()
+    if lang == "ur":
+        return ("[Your last reply was not in Urdu. The user chose Urdu. Write the same reply again in Urdu, in Urdu "
+                "script (never Roman letters). Keep app and site names, file names, paths, links, code, numbers and "
+                "quoted text exactly as they are. No notes about your thinking.]")
+    return ("[Your last reply was not in English. The user chose English. Write the same reply again only in "
+            "English. Keep names, file names, paths, links, code, numbers and quoted text exactly as they are. No "
+            "notes about your thinking.]")
+
+
+def rewrite_system(lang: str | None = None) -> str:
+    """System prompt for rewriting one spoken sentence into the chosen language (talk.py)."""
+    if (lang or reply_language()) == "ur":
+        return ("Rewrite the user's text in natural, spoken Urdu written in Urdu script, the way an educated "
+                "Pakistani says it. Same meaning, same length. Keep app and site names, file names and numbers as "
+                "they are. Output only the rewritten text, nothing else.")
+    return ("Rewrite the user's text in natural spoken English. Same meaning, same length. Keep names, file names "
+            "and numbers as they are. Output only the rewritten text, nothing else.")
+
+
+def rules(spoken: bool = False) -> str:
+    """The language instruction for the system prompt: exactly one language, the one the user chose."""
     pure = (" Write only the reply itself: never your private reasoning, plans or notes, and never words in "
             "another language or script (no Chinese, Hindi or other scripts).")
-    if standing_prefs.english_only():
-        return ("LANGUAGE: The user asked you to talk in English. Reply only in English, even when they write or "
-                "speak Urdu or Roman Urdu." + pure + "\n\n")
-    if config.LANGUAGE == "en":
+    exact = (" Names, file names, paths, commands, links, code, tool arguments and other people's words you quote "
+             "(a message, a subject line) stay exactly as they are and are never translated.")
+    if reply_language() == "en":
         return (
-            "LANGUAGE: If the user speaks or writes Urdu (in Urdu script or in Roman letters), answer in Urdu the "
-            "same way, keeping English for technical words, app and file names." + pure + "\n\n"
+            "LANGUAGE: The user chose English. Reply only in English, every time: even when they write or speak "
+            "Urdu or Roman Urdu, and even if earlier messages in this conversation were in Urdu. Never answer in "
+            "Urdu or Roman Urdu." + exact + pure + "\n\n"
         )
-    if config.LANGUAGE == "ur":
-        # Urdu mode: real Urdu, not English with an Urdu word or two. Before, the rule asked for "a natural mix" and
-        # kept English for "anything they said in English", so most replies came out mostly English and were read
-        # by the English voice.
-        return (
-            "LANGUAGE: The user chose Urdu. Reply in proper, natural Urdu (اردو) written in Urdu script, the way an "
-            "educated Pakistani speaks it, even when their message has English words in it. Use everyday Urdu words "
-            "(شکریہ، ضرور، ابھی، ہو گیا، کھول دیا، بھیج دیا، فائل، فولڈر) instead of English ones, and Urdu, not Hindi, "
-            "vocabulary (شکریہ not dhanyavaad). Never write Urdu in Roman letters: your reply is read aloud by an Urdu "
-            "voice, and Roman letters are read by the English voice. Leave in Latin letters only names that have no "
-            "Urdu form: app and website names, file names, paths, commands, email addresses and code. Example: "
-            "'جی، ہو گیا۔ Chrome کھل گیا ہے اور فائل ڈیسک ٹاپ پر محفوظ کر دی ہے۔' Numbers may stay as digits. If they "
-            "clearly switch to English and ask for English, answer in English. File names, paths, commands and tool "
-            "arguments are always exact and never translated." + pure + "\n\n"
-        )
-    where = (
-        "Your reply is read aloud by an Urdu voice, so write every Urdu word in Urdu script, never in Roman letters."
-        if spoken
-        else "If they typed Roman Urdu (like 'folder bana do'), you may answer in Roman Urdu; otherwise use Urdu script."
-    )
+    # Urdu chosen: real Urdu, not English with an Urdu word or two, and not English because the message was.
     return (
-        "LANGUAGE: The user speaks Urdu and English mixed, the way people in Pakistan do. Answer in the language "
-        "they just used: Urdu when they speak Urdu, English when they speak English, a natural mix when they mix."
-        f" {where} Keep English for technical words, app and file names, numbers and anything they said in "
-        "English, the way a friendly Pakistani colleague talks: 'ہاں جی، ہو گیا۔ Chrome کھل گیا ہے۔' File names, "
-        "paths, commands and tool arguments are always exact and never translated." + pure + "\n\n"
+        "LANGUAGE: The user chose Urdu. Reply only in proper, natural Urdu (اردو) written in Urdu script, the way "
+        "an educated Pakistani speaks it, every time: even when their message is in English or has English words "
+        "in it, and even if earlier messages in this conversation were in English. Use everyday Urdu words "
+        "(شکریہ، ضرور، ابھی، ہو گیا، کھول دیا، بھیج دیا، فائل، فولڈر) instead of English ones, and Urdu, not Hindi, "
+        "vocabulary (شکریہ not dhanyavaad). Never write Urdu in Roman letters: your reply is read aloud by an Urdu "
+        "voice, and Roman letters are read by the English voice. Only app and website names, file names, paths, "
+        "commands, e-mail addresses and code stay in Latin letters. Example: "
+        "'جی، ہو گیا۔ Chrome کھل گیا ہے اور فائل ڈیسک ٹاپ پر محفوظ کر دی ہے۔' Numbers may stay as digits." + exact + pure
+        + "\n\n"
     )
-
-

@@ -77,17 +77,28 @@ _CHROME = re.compile(
     re.I,
 )
 _ANY_BROWSER = re.compile(r"\b(any browser is fine|use (the )?default browser|you can use edge|use edge)\b", re.I)
+# "Talk to me in English" / "Urdu mein baat karo": switch the language Zuvo listens and replies in. Only about how
+# Zuvo talks to you: "reply to Ali in English" or "write the email in Urdu" is about a message, not a switch.
 _ENGLISH = re.compile(
-    r"\b(talk|speak|reply|answer|respond|baat karo|bolo)\b[^.?!]{0,25}\b(in )?english\b|\benglish (mein|me|main) "
-    r"(baat|bolo|jawab)|\bonly english\b|\benglish only\b", re.I)
-_URDU = re.compile(r"\b(talk|speak|reply|answer|baat karo|bolo)\b[^.?!]{0,20}\b(in )?urdu\b|\burdu (mein|me|main) "
-                   r"(baat|bolo|jawab)|اردو میں", re.I)
+    r"\b(talk|speak)\b(?: to me| with me)?[^.?!,]{0,15}\b(in )?english\b"
+    r"|\b(reply|answer|respond)\b (?:to me |me )(?:only )?in english\b"
+    r"|\benglish (mein|me|main) (baat karo|baat kro|bolo|bat karo)\b"
+    r"|\b(?:from now on|always) (?:in )?english\b|^\s*english only\s*[.!]?\s*$", re.I)
+_URDU = re.compile(
+    r"\b(talk|speak)\b(?: to me| with me)?[^.?!,]{0,15}\b(in )?urdu\b"
+    r"|\b(reply|answer|respond)\b (?:to me |me )(?:only )?in urdu\b"
+    r"|\burdu (mein|me|main) (baat karo|baat kro|bolo|bat karo)\b"
+    r"|\b(?:from now on|always) (?:in )?urdu\b|^\s*urdu only\s*[.!]?\s*$"
+    r"|اردو میں (?:بات کرو|بات کریں|بولو|بولیں)", re.I)
 _PROFILE = re.compile(r"\b(?:open|use)\s+(?:the\s+)?([a-z][\w-]{1,30})(?:'s)?\s+chrome\b", re.I)
 _NOT_NAMES = {"my", "the", "existing", "open", "opened", "google", "new", "this", "that", "your", "only", "same"}
 
 
-def learn(text: str) -> list[str]:
-    """Save any standing preference stated in `text`. Returns short notes of what changed (for the HUD)."""
+def learn(text: str, switch_language=None) -> list[str]:
+    """Save any standing preference stated in `text`. Returns short notes of what changed (for the HUD).
+
+    switch_language(lang) changes the language Zuvo listens and replies in (voice.set_language), the same switch
+    as Talk's "I speak". Without it (the benchmark), the old saved English-only preference is used."""
     t = (text or "")[:600]
     notes: list[str] = []
     if _ANY_BROWSER.search(t):
@@ -101,10 +112,16 @@ def learn(text: str) -> list[str]:
     if m and m.group(1).lower() not in _NOT_NAMES and get("chrome_profile").lower() != m.group(1).lower():
         set("chrome_profile", m.group(1))
         notes.append(f"Saved: Chrome profile '{m.group(1)}'.")
-    if _ENGLISH.search(t) and get("reply_language") != "en":
+    wants = "en" if _ENGLISH.search(t) else "ur" if _URDU.search(t) else ""
+    if wants and switch_language is not None:
+        if config.LANGUAGE != wants or (wants == "ur" and english_only()):  # already there: no model reload
+            if switch_language(wants):
+                notes.append("Switched to English: I'll listen and reply in English." if wants == "en"
+                             else "اردو میں بدل دیا: اب میں اردو میں سنوں گا اور جواب دوں گا۔")
+    elif wants == "en" and get("reply_language") != "en":
         set("reply_language", "en")
         notes.append("Saved: I'll reply in English.")
-    elif _URDU.search(t) and get("reply_language") != "auto":
+    elif wants == "ur" and get("reply_language") != "auto":
         set("reply_language", "auto")
-        notes.append("Saved: I'll answer in Urdu when you speak Urdu.")
+        notes.append("Saved: I'll answer in Urdu.")
     return notes

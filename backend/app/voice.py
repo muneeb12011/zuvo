@@ -312,6 +312,15 @@ def set_language(lang: str) -> bool:
     if lang not in ("en", "ur"):
         return False
     config.LANGUAGE = lang
+    try:
+        # The switch is the one place the language is chosen: an older saved "English only" preference would
+        # otherwise keep Urdu mode answering in English (languages.reply_language).
+        from . import standing_prefs
+
+        if standing_prefs._load().get("reply_language", "auto") != "auto":
+            standing_prefs.set("reply_language", "auto")
+    except Exception as e:
+        logger.warning("Couldn't clear the old reply-language preference: %s", e)
     if not config._get("JARVIS_WHISPER_MODEL", "").strip():
         config.WHISPER_MODEL = "base.en" if lang == "en" else "small"
     with _whisper_lock:

@@ -189,12 +189,22 @@ def _fetch_weather(city: str, timeout: int = 10) -> tuple[dict, dict] | None:
     return place, data
 
 
-def weather_brief(city: str, timeout: int = 4) -> str | None:
-    """'28 degrees and clear sky' - for the spoken greeting."""
+# The same weather in Urdu, for the greeting in Urdu mode (by WMO code group).
+_WMO_UR = {0: "آسمان صاف ہے", 1: "موسم زیادہ تر صاف ہے", 2: "ہلکے بادل ہیں", 3: "بادل چھائے ہوئے ہیں", 45: "دھند ہے",
+           48: "دھند ہے", 51: "ہلکی بوندا باندی ہو رہی ہے", 53: "بوندا باندی ہو رہی ہے", 55: "تیز بوندا باندی ہو رہی ہے",
+           61: "ہلکی بارش ہو رہی ہے", 63: "بارش ہو رہی ہے", 65: "تیز بارش ہو رہی ہے", 71: "ہلکی برف باری ہو رہی ہے",
+           73: "برف باری ہو رہی ہے", 75: "تیز برف باری ہو رہی ہے", 80: "بارش کی بوچھاڑ ہے", 81: "بارش کی بوچھاڑ ہے",
+           82: "بہت تیز بارش ہے", 95: "گرج چمک کے ساتھ طوفان ہے", 96: "اولوں کے ساتھ طوفان ہے", 99: "اولوں کے ساتھ طوفان ہے"}
+
+
+def weather_brief(city: str, timeout: int = 4, lang: str = "en") -> str | None:
+    """'28 degrees and clear sky' - for the spoken greeting. lang="ur": '28 ڈگری، آسمان صاف ہے'."""
     got = _fetch_weather(city, timeout)
     if not got:
         return None
     cur = got[1]["current"]
+    if lang == "ur":
+        return f"{cur['temperature_2m']:.0f} ڈگری، {_WMO_UR.get(cur['weather_code'], 'موسم ٹھیک ہے')}"
     return f"{cur['temperature_2m']:.0f} degrees and {_WMO.get(cur['weather_code'], 'fair')}"
 
 

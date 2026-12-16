@@ -72,6 +72,49 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   Ship: commit (update-ui.ts is new, so make_patch's git diff only sees it once committed), then
   `cd frontend && npm run build`, `python tools\make_patch.py --notes "..."`, upload the 3 files.
 
+- 2026-12-15: Patch 2 published (Patch 0 + learning page fix). First `hotpatches` release created.
+- 2026-12-15: Phase 1 item 1, language lock, built and tested, not yet shipped:
+  - languages.py: reply_language() (the "I speak" switch is the only source), mismatch() (ignores names, paths,
+    links, code, quotes), strict rules for each mode, fix_note(), rewrite_system().
+  - Bug found: an old saved "reply_language": "en" in standing_prefs.json forced English even in Urdu mode. Now
+    ignored; only JARVIS_REPLY_LANGUAGE=en in .env forces English.
+  - agent.py: a reply in the wrong language is rewritten once. talk.py: a wrong-language sentence is rewritten
+    before it is spoken (6 s limit, then said as it was); the talk chunker now splits Urdu at ۔ and ؟.
+  - Saying "talk to me in English" / "Urdu mein baat karo" flips the same switch (standing_prefs.learn +
+    main._learn_prefs, also in Talk mode); "reply to Ali in English" is not a switch. Picking a language clears
+    the old saved preference (voice.set_language).
+  - scheduler.py + tools/web.py: the startup greeting and its weather line in Urdu when Urdu is chosen.
+  - Tests: tests/test_language_lock.py (46). Backend 2,012 pass. ui.test.js: 2 stale checks updated, all pass.
+
+- 2026-12-15: Fixes from the PC's own traces (AppData/Roaming/Jarvis, Dec 4-9), built and tested, not yet shipped:
+  - Evidence: Groq key invalid (9/9 calls 401); 144/165 model calls on flash-lite; quiz planned 16 clicks from one
+    screenshot, a refused click, then "done"; 0 compiled shortcuts and 0 skills (screen tasks never learned);
+    about 95k tokens per request; Urdu speech misheard.
+  - providers.py: ProviderKeyRejected (401 / API_KEY_INVALID). A rejected key is remembered by fingerprint (memory
+    kv "dead_keys") until it changes, skipped by Brain and Talk, and the HUD is told once (main._watch_rejected_keys).
+  - providers.py: full models before light ones for normal and hard steps; fast-tier calls no longer set the sticky
+    "last good" model; one notice (every 6 h at most) when only light models answer.
+  - guard.is_error(): fenced <untrusted> results count as errors. The router never saw failed screen steps
+    before, so "recovering from a failed step" never got the strong model.
+  - agent.py: an answer with failed or skipped clicks/scrolls/drags is sent back to finish (2x max, then accepted;
+    honest "couldn't" answers accepted). Sends keep contracts.py's no-retry path.
+  - Tests: tests/test_brain_and_clicks.py (21).
+- 2026-12-16: AI Accounts section, built and tested, not yet shipped:
+  - ai_accounts.py: the user's own ChatGPT / Claude / Gemini / Grok / DeepSeek / Perplexity / Copilot / any-site
+    web accounts, each in a private Chrome profile (DATA_DIR/ai-accounts/<id>) driven over DevTools in the
+    background. Site adapters plus a generic fallback (checked in real Chromium). States: ready / working / signed
+    out / limit / needs you. Ask = type, send, wait until the answer stops growing. Paced (12 s), daily cap
+    (default 40), human checks never touched. Rules per kind of work; on a limit it falls back to ANOTHER service
+    only, and an account the user named is never swapped.
+  - tools/ai_accounts_tools.py: ai_accounts_list, ask_ai_account, read_ai_account (answers are untrusted content;
+    toolsets group "ai_accounts" switches on for "ask Claude...", "second opinion"...).
+  - main.py: HUD actions (each listed by name: test_contract), live board pushed to every HUD, account windows
+    closed on shutdown. schemas.py: actions allowed.
+  - HUD: accounts-ui.ts + header button + styles. Tests: tests/test_ai_accounts.py (27), ui-test/accounts.test.js
+    (27 checks). Backend 2,060 pass; HUD UI tests pass.
+- Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
+  indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
+
 ## Known issues found along the way
-- ui-test/ui.test.js: 2 checks fail on the original code too ("the one-on-one character has a name",
-  "a short pause is enough when the sentence sounds finished"). Talk mode, so look at them in Phase 1.
+- tests/test_jobstore.py::test_scheduled_jobs_become_due is timing-sensitive (0.05 s window); flaky under load.
+- (fixed) ui-test/ui.test.js: 2 stale checks (Nova's name, the 320 ms pause) now read the app's own values.

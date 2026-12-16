@@ -21,6 +21,7 @@ Conversation history is stored in a provider-neutral format:
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 import re
@@ -112,6 +113,80 @@ class ProviderUnavailable(ProviderError):
         self.cooldown = cooldown
 
 
+class ProviderKeyRejected(ProviderUnavailable):
+    """The provider said the API key itself is wrong (401, or Gemini's API_KEY_INVALID). Retrying can't help until the
+    key changes, so it is remembered across restarts (dead_keys below) and the user is told once."""
+
+    def __init__(self, message: str):
+        super().__init__(message, cooldown=24 * 3600)
+
+
+# ------------------------------------------------------------------ keys that were rejected
+# Seen on the PC (2026-12-15): an invalid Groq key was tried first on every request after every restart, and Talk
+# mode tried it again every five minutes, each time costing a second or two before Gemini answered. A rejected key
+# is now remembered by a fingerprint (a short hash, never the key) until the key changes.
+
+_KEY_ATTRS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+_key_alert: list = [None]  # main.py sets a callback(label, message) that tells the HUD
+
+
+def key_of(provider: Any) -> str:
+    key = getattr(provider, "api_key", None)
+    if key is None:
+        key = getattr(config, _KEY_ATTRS.get(getattr(provider, "name", ""), ""), "") or ""
+    return str(key or "")
+
+
+def _fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _dead_keys() -> dict:
+    try:
+        from . import memory
+
+        data = json.loads(memory.kv_get("dead_keys", "{}") or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def key_rejected(provider: Any) -> bool:
+    """This provider's current key was rejected before (and hasn't been changed since)."""
+    key = key_of(provider)
+    return bool(key) and _dead_keys().get(getattr(provider, "name", "")) == _fingerprint(key)
+
+
+def mark_key_rejected(provider: Any, detail: str = "") -> bool:
+    """Remember the rejection. Returns True the first time for this key (and tells the HUD once)."""
+    key = key_of(provider)
+    name = getattr(provider, "name", "")
+    if not key or not name or key_rejected(provider):
+        return False
+    try:
+        from . import memory
+
+        dead = _dead_keys()
+        dead[name] = _fingerprint(key)
+        memory.kv_set("dead_keys", json.dumps(dead))
+    except Exception:
+        logger.debug("couldn't save the rejected key", exc_info=True)
+    label = getattr(provider, "label", name.capitalize())
+    logger.warning("%s rejected its API key; it is skipped until the key is changed. %s", label, detail[:160])
+    alert = _key_alert[0]
+    if alert is not None:
+        try:
+            alert(label, f"{label} says its API key is invalid, so I've stopped using it. Paste a new key in "
+                         f"Settings > Brain and press Test.")
+        except Exception:
+            logger.debug("key alert failed", exc_info=True)
+    return True
+
+
+def set_key_alert(callback) -> None:
+    _key_alert[0] = callback
+
+
 def _new_id() -> str:
     return "call_" + uuid.uuid4().hex[:12]
 
@@ -143,6 +218,36 @@ def picked_model(provider: str, default: str = "") -> str:
     if not model or (provider, model) in _BAD_PICKS:
         return default
     return model
+
+
+_LIGHT = re.compile(r"(flash-lite|[-_]lite\b|[-_]mini\b|[-_]nano\b|haiku)", re.I)
+_light_alerted = [0.0]
+
+
+def _is_light(model: str) -> bool:
+    return bool(_LIGHT.search(model or ""))
+
+
+def _fast_call() -> bool:
+    """This call is a routine step the speed engine gave to the fast (light) tier on purpose."""
+    pick = MODEL_PICK.get()
+    return bool(pick) and pick.get("tier") == "fast"
+
+
+def _light_only_alert() -> None:
+    """A hard step had to use a light model because every full one is out of quota: say so, at most every 6 hours."""
+    now = time.time()
+    if now - _light_alerted[0] < 6 * 3600:
+        return
+    _light_alerted[0] = now
+    logger.warning("Only light Gemini models are answering: the full ones are out of today's quota.")
+    alert = _key_alert[0]
+    if alert is not None:
+        try:
+            alert("Gemini", "Gemini's full models hit today's free limit, so I'm on the lighter model. It is less "
+                            "accurate on screen work. A working Groq key in Settings > Brain fixes this.")
+        except Exception:
+            logger.debug("light-model alert failed", exc_info=True)
 
 
 def pick_failed(provider: str, model: str) -> None:
@@ -340,6 +445,11 @@ class GeminiProvider:
             order.remove(good)
             order.insert(0, good)
         usable = [m for m in order if m not in self._dead and self._benched.get(m, 0) <= now]
+        if not _fast_call():
+            # A normal or hard step never starts on a light model while a full one can answer. Before, the "last
+            # good" model stuck forever: once a quota ran out and a flash-lite answered, every later step (screen
+            # work too) used flash-lite, even the next day when the full model's quota was back (PC, 2026-12-15).
+            usable = [m for m in usable if not _is_light(m)] + [m for m in usable if _is_light(m)]
         if not usable:
             # Everything is benched. Rather than refuse, try the one that comes back soonest.
             alive = [m for m in order if m not in self._dead]
@@ -472,16 +582,22 @@ class GeminiProvider:
                     pick_failed(self.name, model)
                 last_error = f"{model} not found"
                 continue
-            if resp.status_code in (401, 403):
-                raise ProviderUnavailable(f"Gemini rejected the API key: {resp.text[:200]}", cooldown=3600)
+            if resp.status_code == 401 or (resp.status_code == 400 and "API_KEY_INVALID" in (resp.text or "")):
+                raise ProviderKeyRejected(f"Gemini rejected the API key: {resp.text[:200]}")
+            if resp.status_code == 403:
+                raise ProviderUnavailable(f"Gemini refused the request (403): {resp.text[:200]}", cooldown=3600)
             if not resp.ok:
                 if model == want and len(usable) > 1 and resp.status_code == 400:
                     pick_failed(self.name, model)  # the cheap model refused this request: the usual one answers
                     continue
                 raise ProviderError(f"Gemini error {resp.status_code}: {resp.text[:400]}")
-            if model != want:  # a one-off cheaper/stronger pick never becomes the model Zuvo starts with
+            if model != want and not _fast_call():
+                # A one-off cheaper/stronger pick, or a stand-in during a fast step, never becomes the model Zuvo
+                # starts with.
                 self.model = model
                 self._remember_good(model)
+            if not _fast_call() and _is_light(model) and any(not _is_light(m) for m in self.candidates()):
+                _light_only_alert()
             return self._parse(resp.json(), model)
         soonest = min((t for m, t in self._benched.items() if m not in self._dead), default=time.time() + 600)
         raise ProviderUnavailable(last_error, cooldown=max(30, soonest - time.time()))
@@ -704,7 +820,9 @@ class OpenAIProvider:
                 f"{self.label} busy ({resp.status_code})", cooldown=max(_retry_after_seconds(resp, 30), 15)
             )
         if resp.status_code in (401, 403):
-            raise ProviderUnavailable(f"{self.label} rejected the API key: {resp.text[:200]}", cooldown=3600)
+            if resp.status_code == 401:
+                raise ProviderKeyRejected(f"{self.label} rejected the API key: {resp.text[:200]}")
+            raise ProviderUnavailable(f"{self.label} refused the request ({resp.status_code}): {resp.text[:200]}", cooldown=3600)
         if resp.status_code == 413:
             # Groq's free tier caps tokens per request; a long task with screenshots can go over it.
             raise ProviderUnavailable(f"{self.label}: request too big for the plan's limit", cooldown=60)
@@ -948,7 +1066,9 @@ class AnthropicProvider:
                 f"Claude busy ({resp.status_code})", cooldown=max(_retry_after_seconds(resp, 30), 15)
             )
         if resp.status_code in (401, 403):
-            raise ProviderUnavailable(f"Claude rejected the API key: {resp.text[:200]}", cooldown=3600)
+            if resp.status_code == 401:
+                raise ProviderKeyRejected(f"Claude rejected the API key: {resp.text[:200]}")
+            raise ProviderUnavailable(f"Claude refused the request (403): {resp.text[:200]}", cooldown=3600)
         if resp.status_code == 404:
             raise ProviderUnavailable(f"Claude model '{self.model}' not found for this key", cooldown=3600)
         if resp.status_code == 402 or (resp.status_code == 400 and _NO_CREDIT.search(resp.text or "")):
@@ -1216,7 +1336,8 @@ class Brain:
 
     def available(self) -> list:
         now = time.time()
-        return [p for p in self.providers if p.configured and self._benched_until.get(p.name, 0) <= now]
+        return [p for p in self.providers
+                if p.configured and self._benched_until.get(p.name, 0) <= now and not key_rejected(p)]
 
     @property
     def current(self):
@@ -1242,6 +1363,10 @@ class Brain:
                     sp.usage(provider.name, turn.model or getattr(provider, "model", ""), turn.usage.get("in"), turn.usage.get("out"))
                 self.last_provider = provider.name
                 return turn
+            except ProviderKeyRejected as e:
+                mark_key_rejected(provider, str(e))
+                self._benched_until[provider.name] = time.time() + e.cooldown
+                errors.append(f"{provider.name}: {e}")
             except ProviderUnavailable as e:
                 logger.warning("%s unavailable: %s (benched %.0fs)", provider.name, e, e.cooldown)
                 self._benched_until[provider.name] = time.time() + e.cooldown
@@ -1272,6 +1397,7 @@ class Brain:
                 "model": getattr(p, "model", ""),
                 "configured": p.configured,
                 "benched_for": max(0, int(self._benched_until.get(p.name, 0) - now)),
+                "key_rejected": key_rejected(p),
             }
             for p in self.providers
         ]

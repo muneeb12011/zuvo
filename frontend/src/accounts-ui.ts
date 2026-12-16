@@ -1,0 +1,282 @@
+/**
+ * AI Accounts: the user's own ChatGPT, Claude, Gemini, Grok, DeepSeek, Perplexity and Copilot web accounts, side by
+ * side in Zuvo. Each runs in its own private Chrome window that Zuvo drives in the background (ai_accounts.py).
+ *
+ * The sheet shows a card per account (live state, what it is doing, the last answer, today's questions against its
+ * daily cap), an Ask box per card, Open / Hide (the instant switch), default-per-service, remove, and the rules that
+ * say which account handles which kind of work.
+ *
+ * Backend: WS actions ai_accounts_refresh, ai_account_add, ai_account_update, ai_account_remove, ai_account_open,
+ * ai_account_hide, ai_account_ask, ai_account_rule; events ai_accounts (the whole board) and ai_account_reply.
+ *
+ * Plain script like proof-ui.ts: no import/export, every top-level name starts with `acct`, and it calls renderer.ts's
+ * `send` only inside functions. renderer.ts passes every message to acctHandle().
+ */
+
+interface AcctView {
+  id: string; label: string; service: string; service_name: string; url: string; default: boolean; cap: number;
+  today: number; last_used: number; state: string; task: string; started: number; error: string; last_reply: string;
+  rules: string[];
+}
+interface AcctPayload { accounts: AcctView[]; kinds: string[]; services: { id: string; name: string }[] }
+
+const acctUi = {
+  data: { accounts: [], kinds: [], services: [] } as AcctPayload,
+  replies: {} as Record<string, { prompt: string; text?: string; error?: string; asking?: boolean }>,
+  adding: false,
+  confirmRemove: "",
+  timer: 0 as number,
+};
+
+const ACCT_COLORS: Record<string, string> = {
+  chatgpt: "#10a37f", claude: "#d97757", gemini: "#4f8cff", grok: "#d9d9d9", deepseek: "#4d6bfe",
+  perplexity: "#20b8cd", copilot: "#8b6cf6", custom: "#d4ff3f",
+};
+
+const ACCT_BADGES: Record<string, string> = {
+  chatgpt: "GPT", claude: "C", gemini: "G", grok: "X", deepseek: "DS", perplexity: "P", copilot: "Co",
+};
+
+const ACCT_STATES: Record<string, [string, string]> = {
+  ready: ["Ready", "ok"], working: ["Working", "busy"], "signed out": ["Sign in needed", "warn"],
+  limit: ["Limit reached", "warn"], "needs you": ["Needs you", "bad"], error: ["Problem", "bad"],
+  off: ["Closed", "off"],
+};
+
+function acctEsc(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+}
+
+function acctAct(name: string, args: Record<string, unknown> = {}) {
+  send({ type: "action", name, args });
+}
+
+function acctSheet(): HTMLElement {
+  let sheet = document.getElementById("acctSheet");
+  if (sheet) return sheet;
+  sheet = document.createElement("section");
+  sheet.id = "acctSheet";
+  sheet.hidden = true;
+  sheet.setAttribute("aria-label", "AI Accounts");
+  sheet.innerHTML = `
+<div class="acct-top">
+  <div class="acct-title"><h2>AI Accounts</h2>
+    <p>Your own ChatGPT, Claude, Gemini and other accounts. Each one has its own private window: sign in once, with any account, free or paid.</p></div>
+  <button type="button" data-act="refresh">Refresh</button>
+  <button type="button" data-act="add" class="acct-primary">+ Add account</button>
+  <button type="button" data-act="close">Close</button>
+</div>
+<div id="acctBody"></div>`;
+  document.body.appendChild(sheet);
+  sheet.addEventListener("click", acctClick);
+  sheet.addEventListener("change", acctChange);
+  sheet.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && t.matches("textarea[data-ask]")) {
+      e.preventDefault();
+      acctAsk(t.dataset.ask || "");
+    }
+  });
+  return sheet;
+}
+
+function acctOpen() {
+  const sheet = acctSheet();
+  sheet.hidden = false;
+  acctAct("ai_accounts_refresh");
+  acctRender();
+  window.clearInterval(acctUi.timer);
+  acctUi.timer = window.setInterval(() => {
+    if (document.getElementById("acctSheet")?.hidden) { window.clearInterval(acctUi.timer); return; }
+    acctAct("ai_accounts_refresh");
+  }, 10000);
+  document.getElementById("acctBtn")?.setAttribute("aria-expanded", "true");
+}
+
+function acctClose() {
+  const sheet = document.getElementById("acctSheet");
+  if (sheet) sheet.hidden = true;
+  window.clearInterval(acctUi.timer);
+  document.getElementById("acctBtn")?.setAttribute("aria-expanded", "false");
+}
+
+function acctHeaderButton() {
+  if (document.getElementById("acctBtn")) return;
+  const settingsBtn = document.getElementById("settingsBtn");
+  if (!settingsBtn) return;
+  const b = document.createElement("button");
+  b.id = "acctBtn";
+  b.className = "icon";
+  b.title = "AI Accounts: your ChatGPT, Claude, Gemini... accounts";
+  b.setAttribute("aria-label", "AI Accounts");
+  b.setAttribute("aria-expanded", "false");
+  b.innerHTML = `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></svg>`;
+  b.addEventListener("click", () => (document.getElementById("acctSheet")?.hidden === false ? acctClose() : acctOpen()));
+  settingsBtn.before(b);
+}
+
+function acctSince(t: number): string {
+  if (!t) return "";
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
+}
+
+function acctAddForm(): string {
+  if (!acctUi.adding) return "";
+  const opts = acctUi.data.services.map((s) => `<option value="${acctEsc(s.id)}">${acctEsc(s.name)}</option>`).join("");
+  return `
+<form class="acct-add" data-form="add">
+  <label>Service <select name="service">${opts}</select></label>
+  <label>Name <input name="label" maxlength="40" placeholder="e.g. Work Claude"></label>
+  <label class="acct-url" hidden>Address <input name="url" placeholder="https://chat.example.com"></label>
+  <label>Questions a day <input name="cap" type="number" min="1" max="500" value="40"></label>
+  <button type="submit" class="acct-primary">Add and open it</button>
+  <button type="button" data-act="cancel-add">Cancel</button>
+  <p class="acct-hint">A window opens for this account. Sign in there once with whichever account you like; Zuvo never sees your password.</p>
+</form>`;
+}
+
+function acctCard(a: AcctView): string {
+  const [word, tone] = ACCT_STATES[a.state] || [a.state, "off"];
+  const color = ACCT_COLORS[a.service] || "#d4ff3f";
+  const reply = acctUi.replies[a.id];
+  const siblings = acctUi.data.accounts.filter((x) => x.service === a.service).length > 1;
+  const pct = Math.min(100, Math.round((a.today / Math.max(1, a.cap)) * 100));
+  const now = a.state === "working" && a.task
+    ? `<p class="acct-now"><b>Now:</b> ${acctEsc(a.task)} <span>${acctSince(a.started)}</span></p>` : "";
+  const err = a.error && a.state !== "ready" && a.state !== "working" ? `<p class="acct-err">${acctEsc(a.error)}</p>` : "";
+  const answer = reply?.asking
+    ? `<div class="acct-answer busy">Waiting for ${acctEsc(a.label)}’s answer…</div>`
+    : reply?.error ? `<div class="acct-answer bad">${acctEsc(reply.error)}</div>`
+    : reply?.text ? `<div class="acct-answer" dir="auto">${acctEsc(reply.text)}</div>`
+    : a.last_reply ? `<details class="acct-last"><summary>Last answer on the page</summary><div dir="auto">${acctEsc(a.last_reply)}</div></details>` : "";
+  const remove = acctUi.confirmRemove === a.id
+    ? `<button type="button" data-act="remove" data-id="${a.id}" class="acct-danger">Remove and sign out</button>`
+    : `<button type="button" data-act="ask-remove" data-id="${a.id}">Remove</button>`;
+  return `
+<article class="acct-card" data-acct="${a.id}" style="--acct:${color}">
+  <header>
+    <span class="acct-badge" aria-hidden="true">${acctEsc(ACCT_BADGES[a.service] || a.label.slice(0, 1).toUpperCase())}</span>
+    <div class="acct-name"><b>${acctEsc(a.label)}</b><span>${acctEsc(a.service_name)}${a.default && siblings ? " · default" : ""}</span></div>
+    <span class="acct-pill ${tone}">${acctEsc(word)}</span>
+  </header>
+  ${now}${err}
+  <div class="acct-meter" title="${a.today} of ${a.cap} questions today"><i style="width:${pct}%"></i><span>${a.today}/${a.cap} today</span></div>
+  ${a.rules.length ? `<p class="acct-rules">Handles: ${a.rules.map(acctEsc).join(", ")}</p>` : ""}
+  <div class="acct-ask">
+    <textarea data-ask="${a.id}" rows="2" placeholder="Ask ${acctEsc(a.label)}… (Ctrl+Enter)" dir="auto"></textarea>
+    <div class="acct-ask-row">
+      <label><input type="checkbox" data-new="${a.id}"> New chat</label>
+      <button type="button" data-act="ask" data-id="${a.id}" class="acct-primary" ${reply?.asking ? "disabled" : ""}>Ask</button>
+    </div>
+  </div>
+  ${answer}
+  <footer>
+    <button type="button" data-act="open" data-id="${a.id}">Open</button>
+    <button type="button" data-act="hide" data-id="${a.id}">Hide</button>
+    ${siblings && !a.default ? `<button type="button" data-act="default" data-id="${a.id}">Make default</button>` : ""}
+    ${remove}
+  </footer>
+</article>`;
+}
+
+function acctRules(): string {
+  const items = acctUi.data.accounts;
+  if (!items.length) return "";
+  const rows = acctUi.data.kinds.map((k) => {
+    const cur = items.find((a) => a.rules.includes(k))?.id || "";
+    const opts = [`<option value="">Default account</option>`]
+      .concat(items.map((a) => `<option value="${a.id}" ${a.id === cur ? "selected" : ""}>${acctEsc(a.label)}</option>`)).join("");
+    return `<label>${acctEsc(k)} <select data-rule="${acctEsc(k)}">${opts}</select></label>`;
+  }).join("");
+  return `<section class="acct-section"><h3>Who handles what</h3>
+<p class="acct-hint">When you ask Zuvo for a kind of work without naming an account, this one answers. If it has hit its limit, Zuvo moves to an account on another service and tells you.</p>
+<div class="acct-rules-grid">${rows}</div></section>`;
+}
+
+function acctRender() {
+  const body = document.getElementById("acctBody");
+  if (!body || document.getElementById("acctSheet")?.hidden) return;
+  const focused = document.activeElement as HTMLTextAreaElement | null;
+  const keep: Record<string, string> = {};
+  body.querySelectorAll<HTMLTextAreaElement>("textarea[data-ask]").forEach((t) => { if (t.value) keep[t.dataset.ask || ""] = t.value; });
+  const items = acctUi.data.accounts;
+  const count = (s: string) => items.filter((a) => a.state === s).length;
+  const summary = items.length
+    ? `<p class="acct-summary"><b>${items.length}</b> accounts · <b>${count("working")}</b> working · <b>${count("ready")}</b> ready${count("needs you") + count("signed out") ? ` · <b class="warn">${count("needs you") + count("signed out")}</b> need you` : ""}${count("limit") ? ` · <b class="warn">${count("limit")}</b> at their limit` : ""}</p>`
+    : "";
+  const empty = items.length ? "" : `<div class="acct-empty"><b>No accounts yet.</b><span>Add ChatGPT, Claude, Gemini, Grok, DeepSeek, Perplexity, Copilot or any chat site. Then ask them from here, or tell Zuvo “ask Claude to review this”.</span></div>`;
+  body.innerHTML = `${acctAddForm()}${summary}${empty}
+<div class="acct-grid">${items.map(acctCard).join("")}</div>
+${acctRules()}
+<p class="acct-note">These sites don't allow automated use in their terms and can flag accounts for it, so Zuvo paces questions and stops at each account's daily cap. If a site asks you to prove you're human, Zuvo stops and shows you the window. Switching between two accounts of the same service is your choice (Open / Make default), never automatic.</p>`;
+  for (const [id, v] of Object.entries(keep)) {
+    const t = body.querySelector<HTMLTextAreaElement>(`textarea[data-ask="${CSS.escape(id)}"]`);
+    if (t) t.value = v;
+  }
+  if (focused?.dataset?.ask) body.querySelector<HTMLTextAreaElement>(`textarea[data-ask="${CSS.escape(focused.dataset.ask)}"]`)?.focus();
+  const form = body.querySelector<HTMLFormElement>("form[data-form=add]");
+  if (form) {
+    const sel = form.querySelector("select[name=service]") as HTMLSelectElement;
+    const urlRow = form.querySelector(".acct-url") as HTMLElement;
+    sel.addEventListener("change", () => { urlRow.hidden = sel.value !== "custom"; });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      acctAct("ai_account_add", { service: f.get("service"), label: f.get("label"), url: f.get("url"), cap: Number(f.get("cap") || 40) });
+      acctUi.adding = false;
+      acctRender();
+    });
+  }
+}
+
+function acctAsk(id: string) {
+  const box = document.querySelector<HTMLTextAreaElement>(`#acctBody textarea[data-ask="${CSS.escape(id)}"]`);
+  const prompt = (box?.value || "").trim();
+  if (!id || !prompt) return;
+  const fresh = !!document.querySelector<HTMLInputElement>(`#acctBody input[data-new="${CSS.escape(id)}"]`)?.checked;
+  acctUi.replies[id] = { prompt, asking: true };
+  acctAct("ai_account_ask", { id, prompt, new_chat: fresh });
+  if (box) box.value = "";
+  acctRender();
+}
+
+function acctClick(e: Event) {
+  const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+  if (!b) return;
+  const id = b.dataset.id || "";
+  switch (b.dataset.act) {
+    case "close": acctClose(); return;
+    case "refresh": acctAct("ai_accounts_refresh"); return;
+    case "add": acctUi.adding = !acctUi.adding; acctRender(); return;
+    case "cancel-add": acctUi.adding = false; acctRender(); return;
+    case "open": acctAct("ai_account_open", { id }); return;
+    case "hide": acctAct("ai_account_hide", { id }); return;
+    case "default": acctAct("ai_account_update", { id, default: true }); return;
+    case "ask": acctAsk(id); return;
+    case "ask-remove": acctUi.confirmRemove = id; acctRender(); return;
+    case "remove": acctUi.confirmRemove = ""; delete acctUi.replies[id]; acctAct("ai_account_remove", { id }); return;
+  }
+}
+
+function acctChange(e: Event) {
+  const t = e.target as HTMLSelectElement;
+  if (t.dataset.rule !== undefined) acctAct("ai_account_rule", { kind: t.dataset.rule, id: t.value });
+}
+
+function acctHandle(m: any) {
+  switch (m?.type) {
+    case "hello":
+      acctHeaderButton();
+      if (m.ai_accounts) { acctUi.data = m.ai_accounts; acctRender(); }
+      break;
+    case "ai_accounts":
+      acctUi.data = { accounts: m.accounts || [], kinds: m.kinds || [], services: m.services || [] };
+      acctRender();
+      break;
+    case "ai_account_reply":
+      acctUi.replies[m.id] = { prompt: m.prompt || "", text: m.text, error: m.error };
+      acctRender();
+      break;
+  }
+}

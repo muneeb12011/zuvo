@@ -481,6 +481,8 @@ async def lifespan(_app: FastAPI):
     settings.load()
     agent = Agent(hub.broadcast)
     selfmodel.bind(agent)
+    _watch_rejected_keys(asyncio.get_running_loop())
+    _watch_ai_accounts(asyncio.get_running_loop())
     from . import hotpatch  # signed backend updates without a new installer (LAUNCH.md)
 
     # The program file was renamed Jarvis.exe -> Zuvo.exe in 4.0.0-beta.2: keep "Start with Windows" pointing at it.
@@ -643,6 +645,10 @@ async def lifespan(_app: FastAPI):
         # The phone is an extra: a broken phone setup must not stop the PC's Zuvo from starting.
         logger.exception("Phone app failed to start; the PC HUD works without it")
     yield
+    with contextlib.suppress(Exception):
+        from . import ai_accounts
+
+        await asyncio.to_thread(ai_accounts.stop_all)  # the account windows close with Zuvo; sign-ins stay saved
     if _trace_alert_listener[0]:
         trace_detect.remove_listener(_trace_alert_listener[0])
     with contextlib.suppress(Exception):
@@ -805,6 +811,7 @@ async def agent_ws(websocket: WebSocket, token: str = ""):
             "settings": _safe(lambda: settings.current(), None, "settings"),
             "integrations": _safe(lambda: integrations.current_status(), None, "integrations"),
             "connections": _safe(lambda: connectors.public_list(), None, "connections"),
+            "ai_accounts": _safe(_ai_accounts_payload, None, "ai_accounts"),
             "activity": _safe(lambda: activity.enabled(), None, "activity"),
             "headsup": _safe(lambda: headsup.enabled(), None, "headsup"),
             "setup": _safe(lambda: onboarding.state(), None, "setup"),
@@ -1251,6 +1258,98 @@ async def resilience_run_endpoint(x_jarvis_token: str | None = Header(default=No
     return await asyncio.get_running_loop().run_in_executor(None, chaos.run_isolated)
 
 
+def _ai_accounts_payload() -> dict:
+    from . import ai_accounts
+
+    return ai_accounts.payload()
+
+
+def _watch_ai_accounts(loop: asyncio.AbstractEventLoop) -> None:
+    """AI Accounts (ai_accounts.py) changes come from worker threads: every HUD gets the live board."""
+    from . import ai_accounts
+
+    def push(payload: dict) -> None:
+        try:
+            loop.call_soon_threadsafe(lambda: tasks.spawn(hub.broadcast(payload), name="ai accounts"))
+        except RuntimeError:  # the loop is closing
+            pass
+
+    ai_accounts.set_notify(push)
+
+
+async def _ai_account_action(ws: WebSocket, name: str, args: dict) -> None:
+    """The AI Accounts section's buttons. Slow parts (starting Chrome, waiting for an answer) run in a thread."""
+    from . import ai_accounts
+
+    aid = str(args.get("id", ""))[:20]
+    try:
+        if name == "ai_accounts_refresh":
+            await asyncio.to_thread(ai_accounts.refresh_all)
+        elif name == "ai_account_add":
+            acct = await asyncio.to_thread(ai_accounts.add, str(args.get("service", "")), str(args.get("label", "")),
+                                           str(args.get("url", "")), int(args.get("cap") or ai_accounts.DEFAULT_CAP))
+            note = await asyncio.to_thread(ai_accounts.show, acct["id"])
+            await hub.send(ws, {"type": "notice", "level": "info", "text": note})
+        elif name == "ai_account_update":
+            changes = {k: args[k] for k in ("label", "cap", "default") if k in args}
+            await asyncio.to_thread(ai_accounts.update, aid, **changes)
+        elif name == "ai_account_remove":
+            await asyncio.to_thread(ai_accounts.remove, aid)
+        elif name == "ai_account_open":
+            await asyncio.to_thread(ai_accounts.show, aid)
+        elif name == "ai_account_hide":
+            await asyncio.to_thread(ai_accounts.hide, aid)
+        elif name == "ai_account_rule":
+            await asyncio.to_thread(ai_accounts.set_rule, str(args.get("kind", "")), aid)
+        elif name == "ai_account_ask":
+            prompt = str(args.get("prompt", ""))[:20000]
+
+            async def run() -> None:
+                try:
+                    reply = await asyncio.to_thread(ai_accounts.ask, aid, prompt, bool(args.get("new_chat")))
+                    await hub.broadcast({"type": "ai_account_reply", "id": aid, "prompt": prompt[:300], "text": reply})
+                except ai_accounts.AccountError as e:
+                    await hub.broadcast({"type": "ai_account_reply", "id": aid, "prompt": prompt[:300], "error": str(e)})
+
+            tasks.spawn(run(), name="ai account ask")  # the answer can take minutes; the HUD stays free
+            return
+    except (ai_accounts.AccountError, ValueError) as e:
+        await hub.send(ws, {"type": "notice", "level": "error", "text": str(e)})
+    await hub.send(ws, ai_accounts.payload())
+
+
+def _watch_rejected_keys(loop: asyncio.AbstractEventLoop) -> None:
+    """An AI provider said its key is invalid: tell every HUD once, as an error they can act on (providers.py)."""
+    from . import providers
+
+    def alert(label: str, text: str) -> None:
+        payload = {"type": "notice", "level": "error", "text": text}
+        try:
+            loop.call_soon_threadsafe(lambda: tasks.spawn(hub.broadcast(payload), name="key alert"))
+        except RuntimeError:  # the loop is closing
+            pass
+
+    providers.set_key_alert(alert)
+
+
+async def _learn_prefs(ws: WebSocket, text: str) -> None:
+    """Standing preferences in the user's own words. "Talk to me in English" / "Urdu mein baat karo" flips the same
+    language switch as Talk's "I speak", and every HUD's switch follows."""
+    from . import standing_prefs
+    from . import voice as voice_mod
+
+    before = config.LANGUAGE
+    try:
+        notes = await asyncio.to_thread(standing_prefs.learn, text, voice_mod.set_language)
+    except Exception:
+        logger.exception("Learning a preference failed")
+        return
+    for note in notes:
+        await hub.send(ws, {"type": "notice", "level": "info", "text": note})
+    if config.LANGUAGE != before:
+        await hub.broadcast({"type": "language", "lang": config.LANGUAGE, "ok": True, "stt": voice_mod.stt_engine_name()})
+
+
 async def _talk_start(ws: WebSocket, text: str) -> None:
     """Talk mode: answer out loud, fast. A new message while Zuvo is speaking cuts the old reply off."""
     global talk_task
@@ -1263,6 +1362,7 @@ async def _talk_start(ws: WebSocket, text: str) -> None:
         await hub.send(ws, {"type": "talk_ignored", "text": text[:200]})
         return
     await _talk_stop(ws, quiet=True)
+    await _learn_prefs(ws, text)  # "talk to me in Urdu" said in Talk mode switches before the answer
 
     async def emit(payload: dict) -> None:
         await hub.send(ws, payload)
@@ -1376,15 +1476,14 @@ async def _handle_user_text(
         if changes:
             text = fixed
             await hub.send(ws, {"type": "notice", "level": "info", "text": typofix.note(changes, fixed)})
-    from . import constraints, standing_prefs
+    from . import constraints
 
     control = _control_word(text)
     if control:
         # Stop / pause / continue never wait for the model (INTELLIGENCE-2.md, "real-time interruption").
         await _control(ws, control, voice)
         return
-    for note in standing_prefs.learn(text):  # "use Chrome only", "talk in English": kept across restarts
-        await hub.send(ws, {"type": "notice", "level": "info", "text": note})
+    await _learn_prefs(ws, text)  # "use Chrome only", "talk in English": kept across restarts
     for rule in constraints.learn(text):  # explicit instructions become rules the code enforces
         await hub.send(ws, {"type": "notice", "level": "info",
                                 "text": f"Rule{' for this task' if rule.scope == 'task' else ''}: {rule.describe()}"})
@@ -1753,6 +1852,9 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             view = hotpatch.update_view()
             if view["phase"] == "ready":
                 await hub.send(ws, view)
+        elif name in ("ai_accounts_refresh", "ai_account_add", "ai_account_update", "ai_account_remove",
+                      "ai_account_open", "ai_account_hide", "ai_account_ask", "ai_account_rule"):
+            await _ai_account_action(ws, name, args)
         elif name == "hotpatch_apply_now":
             # "Apply now" on the update bar: every HUD shows the update screen, then the backend restarts and the
             # watchdog's start puts the patch in (hotpatch.restart_backend).

@@ -26,7 +26,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import config, tracing
+from . import config, guard, tracing
 from .providers import MODEL_PICK, AssistantTurn
 
 logger = logging.getLogger(__name__)
@@ -189,10 +189,10 @@ class StepPolicy:
         if self.pictures and step == 1:
             return self._note(step, "strong", "reading exact values from a picture")
         last_user = next((m for m in reversed(history) if m.get("role") == "user"), None)
-        if last_user and re.match(r"\[(Self-check|A compiled shortcut|Your last reply|Message drafts|Replan)", str(last_user.get("text", ""))):
+        if last_user and re.match(r"\[(Self-check|A compiled shortcut|Your last reply|Message drafts|Replan|Not finished)", str(last_user.get("text", ""))):
             return self._note(step, "strong", "fixing after a check")
         tail = _results_since_last_assistant(history)
-        if tail and any(str(m.get("content", "")).startswith("ERROR") for m in tail):
+        if tail and any(guard.is_error(m.get("content", "")) for m in tail):
             return self._note(step, "strong", "recovering from a failed step")
         if self.fast_misses >= 2:
             return self._note(step, "strong", "the fast model is going round in circles")

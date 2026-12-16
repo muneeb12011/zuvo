@@ -338,7 +338,7 @@ const brainsStatus = [
   await wait(150);
   check("the Talk tab opens the one-on-one section", d.body.classList.contains("talk-on") && !talkPanel.hidden && d.body.dataset.section === "talk" && d.getElementById("modeTalk").getAttribute("aria-pressed") === "true", d.body.className + " / " + d.getElementById("stream").textContent.slice(-120));
   check("the face is drawing while Talk is open", w.eval("talkUi.raf") !== 0);
-  check("the one-on-one character has a name", /Zuvo/.test(d.getElementById("talkName")?.textContent || ""), d.getElementById("talkName")?.textContent);
+  check("the one-on-one character has a name", (d.querySelector("#talkName b")?.textContent || "") === w.eval('TALK_FACE === "nova" ? NOVA_NAME : TALK_NAME') && !!d.querySelector("#talkName b")?.textContent, d.getElementById("talkName")?.textContent);
   check("the name plate says what he is doing", /listening/.test(d.querySelector("#talkName span")?.textContent || ""), d.querySelector("#talkName span")?.textContent);
   check("the words and buttons sit in one dock under him", !!d.querySelector("#talkDock #talkCaption") && !!d.querySelector("#talkDock #talkControls"));
   check("English and Urdu are two separate choices, with no mixed option", !!d.getElementById("talkLangEn") && !!d.getElementById("talkLangUr") && !/\+/.test(d.getElementById("talkLang").textContent), d.getElementById("talkLang").textContent);
@@ -371,9 +371,9 @@ const brainsStatus = [
   check("a model failure is shown, not swallowed", /lost the connection/.test(d.getElementById("stream").textContent));
   // ---- talking like a person: early listening, reading the pause, thinking sounds, response time ----
   check("the response-time readout shows after the first words", /answered in \d+\.\ds/.test(d.getElementById("talkLatency")?.textContent || ""), d.getElementById("talkLatency")?.textContent);
-  check("a short pause is enough when the sentence sounds finished", w.eval('talkEar.spec = { chunks: [], abort: new AbortController(), result: Promise.resolve("x"), text: "What time is it?" }; talkEndpointMs()') === 420);
-  check("a trailing-off sentence gets more time", w.eval('talkEar.spec.text = "so I was thinking that"; talkEndpointMs()') === 1250);
-  check("a trailing Roman Urdu word also gets more time", w.eval('talkEar.spec.text = "mujhe yeh batao ke"; talkEndpointMs()') === 1250);
+  check("a short pause is enough when the sentence sounds finished", w.eval('talkEar.spec = { chunks: [], abort: new AbortController(), result: Promise.resolve("x"), text: "What time is it?" }; talkEndpointMs()') === w.eval("TALK_END_SHORT"));
+  check("a trailing-off sentence gets more time", w.eval('talkEar.spec.text = "so I was thinking that"; talkEndpointMs()') === w.eval("TALK_END_LONG"));
+  check("a trailing Roman Urdu word also gets more time", w.eval('talkEar.spec.text = "mujhe yeh batao ke"; talkEndpointMs()') === w.eval("TALK_END_LONG"));
   check("before the early transcript is back, the normal pause is used", w.eval('talkEar.spec = null; talkEndpointMs()') === 640);
   check("the early transcript is used when nothing was said after it", w.eval('(() => { const c = [new Float32Array(4)]; const r = Promise.resolve("hi"); talkEar.spec = { chunks: c, abort: new AbortController(), result: r, text: "hi" }; return talkTakeEarly(c) === r && talkEar.spec === null; })()'));
   check("the early transcript is thrown away if you kept talking", w.eval('(() => { const c = [new Float32Array(4)]; const a = new AbortController(); talkEar.spec = { chunks: c, abort: a, result: Promise.resolve(""), text: null }; talkWatchSilence(c, 0, 16000); return talkEar.spec === null && a.signal.aborted; })()'));
