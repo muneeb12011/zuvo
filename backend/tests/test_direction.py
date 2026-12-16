@@ -155,7 +155,7 @@ def test_fetch_stores_posts_and_pauses_failing_sources(monkeypatch):
     def broken(q, page):
         raise OSError("down")
 
-    monkeypatch.setattr(discover, "SOURCES", {"hn": hn, "bad": broken})
+    monkeypatch.setattr(discover, "SOURCES", {"news": hn, "bad": broken})
     r = discover.fetch(["rust"])
     assert r["added"] == 1 and r["errors"] == 1 and "bad" in discover.status()["paused"]
     assert discover.fetch(["rust"])["added"] == 0  # same post again adds nothing
@@ -213,8 +213,29 @@ def test_a_developer_still_gets_the_developer_feeds(monkeypatch):
     assert any(f["topic"] == "AI research" for f in knowstore.latest())
 
 
+def test_developer_posts_are_hidden_for_a_marketer_and_back_for_a_developer(stores, monkeypatch):
+    """Seen on the PC (2026-12-16): after picking Sales & marketing, Feeds still showed coding posts fetched before."""
+    old = knowstore.add_fact("hn1", "Show HN: a faster Rust compiler", source="discover:hn", kind="discover")["id"]
+    news = knowstore.add_fact("g1", "Five ad trends for small shops", source="discover:gnews", kind="discover",
+                              topic="digital marketing")["id"]
+    stores["field"] = "sales"
+    ids = [f["id"] for f in knowstore.ranked(10)]
+    assert news in ids and old not in ids
+    assert all(f["id"] != old for f in knowstore.latest(50)) and not knowstore.search("rust compiler")
+    assert discover.interests()[0] == "digital marketing"  # their field first, not their old clicks
+    stores["field"] = "software"
+    assert old in [f["id"] for f in knowstore.ranked(10)]  # hidden, never deleted
+
+
+def test_a_new_field_makes_feeds_refresh_now(stores):
+    knowstore.kv_set("discover_last", str(time.time()))
+    discover._paused["gnews"] = time.time() + 999
+    discover.refresh_soon()
+    assert float(knowstore.kv_get("discover_last", "0")) == 0 and not discover._paused
+
+
 def test_offline_round_retries_soon(monkeypatch):
-    monkeypatch.setattr(discover, "SOURCES", {"hn": lambda q, p: (_ for _ in ()).throw(OSError("offline"))})
+    monkeypatch.setattr(discover, "SOURCES", {"news": lambda q, p: (_ for _ in ()).throw(OSError("offline"))})
     discover.fetch(["x"])
     last = float(knowstore.kv_get("discover_last", "0"))
     assert time.time() - last >= discover.REFRESH_EVERY - discover.RETRY_SOON - 5
@@ -280,7 +301,7 @@ def test_sources_parse(monkeypatch):
 
 def test_for_you_ranks_interests_first_and_learns_fast(monkeypatch):
     monkeypatch.setattr(knowstore, "_profile_words", lambda: set())
-    a = knowstore.add_fact("a", "New React compiler released", source="discover:hn", kind="discover")["id"]
+    a = knowstore.add_fact("a", "New React compiler released", source="discover:news", kind="discover")["id"]
     b = knowstore.add_fact("b", "Celebrity gossip roundup", source="discover:gnews", kind="discover")["id"]
     knowstore.feedback(a, True)  # one click is enough to learn
     ranked = knowstore.ranked(10)

@@ -1897,8 +1897,13 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             if ident:
                 settings.update(ident)
                 await hub.broadcast({"type": "settings", "settings": settings.current()})
+            before = user_profile.get()["field"]
             await asyncio.to_thread(user_profile.update, values)
             await hub.broadcast({"type": "profile", "profile": user_profile.public()})
+            if user_profile.get()["field"] != before:
+                from . import discover
+
+                tasks.spawn(asyncio.to_thread(discover.fetch), name="feeds for the new field")  # Feeds follow at once
         elif name == "set_language":
             # Talk's "I speak" switch: English, or Urdu and English mixed. Switches the speech model too.
             lang = str(args.get("lang", ""))

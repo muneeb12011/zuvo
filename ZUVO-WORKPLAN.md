@@ -130,6 +130,19 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   (EXPERIENCE beginner..expert) and "What brings you to Zuvo?" (PURPOSES plus your own words). Learners and beginners
   get a short "how it works / next step to learn" line with answers (user_profile.is_learning). Tests: profile +4
   backend, +9 HUD checks; backend 2,074 pass.
+- 2026-12-16: patches 4 and 5 published. Then found on the other PC: after picking Sales & marketing, Feeds still showed
+  coding. Fixed (patch 6, not yet shipped):
+  - knowstore: posts from developer sources (discover.tech_sources: the BROAD feeds plus HN and dev.to search) are
+    hidden at read time for non-technical people (latest, ranked, topics, search). Not deleted: Software & IT brings
+    them back.
+  - discover.interests: 2 from the Direction path, 2 field topics, own focus, apps only for technical people, then
+    clicks. Non-technical people are never searched on HN or dev.to. refresh_soon() runs on a field change, and
+    main.py fetches straight away after Save.
+  - user_profile.interest_words (Feeds ranking) uses the field and purpose, and apps only for technical people; the
+    interest cache is cleared on every profile change.
+  - Talk mode: sync_config passes field, level, experience, purpose and "not a programmer" into USER_ROLE and
+    USER_ABOUT, and talk.py no longer cuts USER_ABOUT at 300 characters.
+  - Tests: test_direction (+2), test_user_profile (+3). Backend 2,079 pass.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

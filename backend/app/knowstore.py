@@ -400,10 +400,30 @@ def _old_counts(db, subjects: list[str]) -> dict[str, int]:
         f"SELECT subject, COUNT(*) FROM facts WHERE status = '{OLD}' AND subject IN ({q}) GROUP BY subject", subjects)}
 
 
+def _hidden_sources() -> list[str]:
+    """Feed sources this person shouldn't see: the developer feeds, unless they work in software (user_profile.is_tech).
+    Hidden at read time only, so picking Software & IT later brings them straight back."""
+    try:
+        from . import discover, user_profile
+
+        return [] if user_profile.is_tech() else sorted(f"discover:{s}" for s in discover.tech_sources())
+    except Exception:
+        return []
+
+
+def _not_hidden(sql: str, args: list) -> str:
+    hidden = _hidden_sources()
+    if hidden:
+        sql += f" AND source NOT IN ({','.join('?' * len(hidden))})"
+        args.extend(hidden)
+    return sql
+
+
 def latest(limit: int = 60, topic: str = "", since: float = 0.0, conflicts_only: bool = False) -> list[dict]:
     now = time.time()
     sql = "SELECT * FROM facts WHERE status = ? AND observed >= ?"
     args: list[Any] = [CURRENT, since]
+    sql = _not_hidden(sql, args)
     if topic:
         sql += " AND topic = ?"
         args.append(topic)
@@ -434,11 +454,13 @@ def conflicts(limit: int = 20) -> list[dict]:
 
 def topics() -> list[dict]:
     now = time.time()
+    args: list[Any] = [now, CURRENT]
+    where = _not_hidden("WHERE status = ? AND topic != ''", args)
     with _lock:
         rows = _db().execute(
             "SELECT topic, COUNT(*) n, SUM(CASE WHEN fresh_until > ? THEN 1 ELSE 0 END) fresh, MAX(observed) last "
-            "FROM facts WHERE status = ? AND topic != '' GROUP BY topic ORDER BY last DESC LIMIT 60",
-            (now, CURRENT),
+            f"FROM facts {where} GROUP BY topic ORDER BY last DESC LIMIT 60",
+            args,
         ).fetchall()
     return [{"topic": r["topic"], "count": r["n"], "fresh": r["fresh"] or 0, "last": r["last"]} for r in rows]
 
@@ -450,11 +472,12 @@ def search(query: str, limit: int = 8, include_stale: bool = True, now: float | 
     qw = set(words(query))
     if not qw:
         return []
+    args: list[Any] = [CURRENT]
+    sql = _not_hidden("SELECT * FROM facts WHERE status = ?", args) + " ORDER BY observed DESC LIMIT ?"
+    args.append(MAX_FACTS)
     with _lock:
         db = _db()
-        rows = db.execute(
-            "SELECT * FROM facts WHERE status = ? ORDER BY observed DESC LIMIT ?", (CURRENT, MAX_FACTS)
-        ).fetchall()
+        rows = db.execute(sql, args).fetchall()
     docs = []
     df: dict[str, int] = {}
     for r in rows:
@@ -767,8 +790,7 @@ def _profile_words() -> set[str]:
     try:
         from . import user_profile
 
-        p = user_profile.get()
-        return set(words(" ".join([p.get("role", ""), p.get("work", ""), " ".join(p.get("stack", [])), " ".join(p.get("focus", []))])))
+        return set(words(user_profile.interest_words()))
     except Exception:
         return set()
 

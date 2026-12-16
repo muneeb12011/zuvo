@@ -645,7 +645,7 @@ def _about_them() -> str:
     for attr, label in _PROFILE_FIELDS:
         value = str(getattr(config, attr, "") or "").strip()
         if value:
-            lines.append(f"{label}: {value[:300]}")
+            lines.append(f"{label}: {value[:300 if attr != 'USER_ABOUT' else 900]}")
     try:
         from . import memory
 

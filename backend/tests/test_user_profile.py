@@ -192,3 +192,32 @@ def test_the_tool_saves_experience_and_purpose():
 
     r = update_profile(experience="intermediate", purpose=["Grow my business"])
     assert user_profile.get()["experience"] == "intermediate" and "here for: Grow my business" in r.text
+
+
+def test_talk_mode_hears_the_whole_profile():
+    from app import talk
+
+    user_profile.update({"field": "sales", "level": "basic", "experience": "beginner",
+                         "purpose": ["Grow my business", "Learn something new"]})
+    about = talk._about_them()
+    assert "What they do: Sales & marketing" in about
+    assert "learn something new" in about and "Not a programmer" in about  # nothing cut off at the end
+
+
+def test_old_coding_chips_dont_steer_a_marketers_feeds():
+    user_profile.update({"field": "sales", "stack": ["Python", "React"], "focus": ["Finding leads"]})
+    words = user_profile.interest_words().lower()
+    assert "react" not in words and "python" not in words and "finding leads" in words and "digital marketing" in words
+    user_profile.update({"field": "software"})
+    assert "react" in user_profile.interest_words().lower()
+
+
+def test_changing_the_field_refreshes_feeds(monkeypatch):
+    from app import discover
+
+    calls = []
+    monkeypatch.setattr(discover, "refresh_soon", lambda: calls.append(1))
+    user_profile.update({"field": "teacher"})
+    user_profile.update({"work": "term planning"})  # same field: no refresh
+    user_profile.update({"field": "student"})
+    assert calls == [1, 1]

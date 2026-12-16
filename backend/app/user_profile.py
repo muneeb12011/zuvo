@@ -309,6 +309,7 @@ def update(values: dict, merge_lists: bool = False) -> dict:
     """Change some fields. Unknown keys are ignored. With merge_lists, stack and focus are added to, not replaced.
     An explicit empty string or empty list clears a field. Returns the new profile."""
     cur = get()
+    old_field = cur["field"]
     changed = False
     for k, limit in _TEXT.items():
         if k in values and values[k] is not None:
@@ -334,7 +335,25 @@ def update(values: dict, merge_lists: bool = False) -> dict:
         cur["updated"] = int(time.time())
         memory.kv_set(_KV, json.dumps(cur, ensure_ascii=False))
         sync_config(cur)
+        try:
+            from . import knowstore
+
+            knowstore._weights_cache.clear()  # Feeds rank by the new answers at once, not after the 60 s cache
+        except Exception:
+            pass
+        if cur["field"] != old_field:
+            _field_changed()
     return cur
+
+
+def _field_changed() -> None:
+    """A new field: Feeds look for its topics at the next round (within a minute), not in half an hour."""
+    try:
+        from . import discover
+
+        discover.refresh_soon()
+    except Exception:
+        pass
 
 
 def sync_config(p: dict | None = None) -> None:
@@ -344,13 +363,23 @@ def sync_config(p: dict | None = None) -> None:
         p = p or get()
     except Exception:  # no database yet (first start, tests): leave config as it is
         return
-    config.USER_ROLE = p["role"]
+    f = _FIELD.get(p.get("field") or "")
+    label = f["label"] if f and f["id"] != "other" else ""
+    config.USER_ROLE = (f"{p['role']} ({label})" if p["role"] and label else p["role"] or label)
     config.USER_STACK = ", ".join(p["stack"])
     config.USER_WORK = p["work"]
-    about = p["about"]
+    bits = [p["about"]] if p["about"] else []
     if p["focus"]:
-        about = (about + " " if about else "") + "Wants help most with " + _join(p["focus"]).lower() + "."
-    config.USER_ABOUT = about
+        bits.append("Wants help most with " + _join(p["focus"]).lower() + ".")
+    if p.get("level"):
+        bits.append(f"With computers: {LEVELS[p['level']][0]}. {LEVELS[p['level']][1]}")
+    if p.get("experience"):
+        bits.append(f"In their field: {EXPERIENCE[p['experience']][0]}. {EXPERIENCE[p['experience']][1]}")
+    if p.get("purpose"):
+        bits.append("Uses Zuvo to: " + _join(p["purpose"]).lower() + ".")
+    if not is_tech(p):
+        bits.append("Not a programmer: never assume code or technical words.")
+    config.USER_ABOUT = " ".join(bits)
 
 
 def remove_from(field: str, items) -> dict:
@@ -397,7 +426,20 @@ def is_tech(p: dict | None = None) -> bool:
     p = p or get()
     if p.get("field"):
         return bool(_FIELD.get(p["field"], {}).get("tech"))
-    return bool(_TECH_WORDS.search(" ".join([p.get("role", ""), " ".join(p.get("stack", []))])))
+    return bool(_TECH_WORDS.search(" ".join([p.get("role", ""), " ".join(p.get("stack", [])),
+                                             " ".join(p.get("focus", []))])))
+
+
+def interest_words(p: dict | None = None) -> str:
+    """Everything in the profile that says what they care about, for ranking Feeds: their own words, their field's
+    name and topics, and why they use Zuvo."""
+    p = p or get()
+    f = _FIELD.get(p.get("field") or "")
+    stack = " ".join(p.get("stack", [])) if is_tech(p) else ""  # old coding chips mustn't steer a marketer's Feeds
+    parts = [p.get("role", ""), p.get("work", ""), stack, " ".join(p.get("focus", [])), " ".join(p.get("purpose", []))]
+    if f and f["id"] != "other":
+        parts += [f["label"], " ".join(f["topics"])]
+    return " ".join(parts)
 
 
 def is_learning(p: dict | None = None) -> bool:

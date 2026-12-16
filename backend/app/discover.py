@@ -258,22 +258,45 @@ def _wants_tech_feeds() -> bool:
         return False
 
 
+def refresh_soon() -> None:
+    """The profile's field changed: the next round of the loop (within a minute) fetches its topics."""
+    try:
+        knowstore.kv_set("discover_last", "0")
+        with _lock:
+            _paused.clear()
+    except Exception:
+        logger.debug("refresh_soon failed", exc_info=True)
+
+
+def tech_sources() -> set[str]:
+    """Sources only for technical people: every developer feed, plus Hacker News and dev.to searches (developer sites
+    even when the search is "marketing")."""
+    return set(BROAD) | {"hn", "devto"}
+
+
 def interests(limit: int = MAX_QUERIES) -> list[str]:
-    """Search phrases: your Direction path and profile focus first (as you wrote them), then the words you open most."""
+    """Search phrases: your Direction path (a path you chose), then the topics of your field (what you told Zuvo you
+    do), then your profile focus and apps, then the words you open most. Before 2026-12-16 the field came last and
+    rarely fit, so a marketer kept getting coding."""
     out: list[str] = []
+    path: list[str] = []
     try:
         from . import direction
 
-        out += direction.search_terms()
+        path = direction.search_terms()
     except Exception:
         logger.debug("no direction terms", exc_info=True)
+    field = list(_starter_topics())
+    out += path[:2] + field[:2]  # a fair share each: the path they chose, then what they do
     try:
         from . import user_profile
 
         p = user_profile.get()
-        out += [x for x in p.get("focus", []) + p.get("stack", []) if 2 <= len(x) <= 40]
+        own = p.get("focus", []) + (p.get("stack", []) if user_profile.is_tech(p) else [])  # "Excel" is no news search
+        out += [x for x in own if 2 <= len(x) <= 40]
     except Exception:
         logger.debug("no profile", exc_info=True)
+    out += path[2:] + field[2:]
     weights = knowstore.interest_weights()
     learned = [w for w, v in sorted(weights.items(), key=lambda kv: -kv[1]) if v > 0.4 and _WORD.match(w)]
     out += learned[:8]
@@ -286,7 +309,7 @@ def interests(limit: int = MAX_QUERIES) -> list[str]:
             continue
         seen.add(key)
         final.append(q.strip())
-    for q in _starter_topics():  # never empty: a new user still gets searches, their own come first
+    for q in _starter_topics():  # never empty: a new user still gets searches
         if len(final) >= min(limit, 4) or q in seen:
             continue
         if not set(knowstore.words(q)) & disliked:
@@ -311,13 +334,16 @@ def _store(item: dict, query: str, source: str) -> str:
 def _jobs(queries: list[str], more: bool, sources: list[str] | None, broad: bool) -> list[tuple]:
     """(source, topic, call) for one round. Broad feeds only on a normal refresh; Load more pages the searches."""
     jobs = []
-    if broad and _wants_tech_feeds():
+    tech = _wants_tech_feeds()
+    if broad and tech:
         for name, (topic, fn) in BROAD.items():
             if sources is None or name in sources:
                 jobs.append((name, topic, fn))
     for q in queries:
         page = _pages.get(q, 0) + 1 if more else 0
         for name in SOURCES:
+            if not tech and name in tech_sources():
+                continue  # Hacker News / dev.to are developer sites, whatever the search
             if sources is None or name in sources:
                 jobs.append((name, q, lambda fn=SOURCES[name], q=q, page=page: fn(q, page)))
     return jobs
