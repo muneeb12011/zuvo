@@ -112,6 +112,18 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     closed on shutdown. schemas.py: actions allowed.
   - HUD: accounts-ui.ts + header button + styles. Tests: tests/test_ai_accounts.py (27), ui-test/accounts.test.js
     (27 checks). Backend 2,060 pass; HUD UI tests pass.
+- 2026-12-16: Patch 3 published (AI Accounts, language lock, dead keys, full models, finish screen tasks).
+- 2026-12-16: "Who are you" setup, so Zuvo no longer assumes a software developer. Built and tested, not yet shipped:
+  - user_profile.py: FIELDS (12 kinds of work, each with its own help-with and app suggestions and feed topics),
+    LEVELS (new / basic / comfortable / expert, which sets how much Zuvo explains), is_tech(), feed_topics(),
+    suggestions(). prompt_block tells the model the field and level, and never to assume code for non-tech people.
+  - discover.py: developer feeds (HN, Lobsters, GitHub, arXiv, dev.to, AI blogs) only when is_tech(); starter
+    searches come from the field (general news when unknown). Before, every new user got "programming".
+  - profile_tools.update_profile: field and level from conversation ("I run a shop").
+  - HUD profile-ui.ts: field cards plus level in setup step 2 and Settings > About you, and suggestions that swap with
+    the field. Older installs with no field get a one-time "What kind of work do you do?" card (Not now = 7 days).
+  - Tests: test_user_profile.py (+8), test_direction.py (feeds by field), ui-test/profile.test.js (17).
+    Backend 2,070 pass.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

@@ -10,7 +10,9 @@ open, key-free sources and keeps them in the knowledge store (knowstore.py) with
                    Hacker News front page, Lobsters, GitHub trending, arXiv (AI/ML/NLP/SE), dev.to top,
                    and the engineering/AI blogs in BLOGS (all checked from the user's PC).
                  - SEARCH: per interest, Hacker News search, dev.to tag, Google News.
-                 With no interests yet, DEFAULT_INTERESTS are searched so it is never empty.
+                 With no interests yet, the topics of the user's field are searched so it is never empty
+                 (user_profile.feed_topics). The developer feeds in BROAD are only for people who said they work in
+                 software (user_profile.is_tech): a shop owner or a student never gets "programming" by default.
                  No accounts, no keys, nothing about you is sent except the search words.
     every      = REFRESH_EVERY while the HUD is open, plus "Load more" in Feeds (the next page of each search).
 
@@ -46,7 +48,7 @@ FAIL_PAUSE = 20 * 60.0
 RETRY_SOON = 5 * 60.0  # nothing answered at all: try again after this, not after REFRESH_EVERY
 PER_FEED = 10
 WORKERS = 10
-DEFAULT_INTERESTS = ["artificial intelligence", "software engineering", "programming", "machine learning"]
+DEFAULT_INTERESTS = ["technology news", "productivity tips", "world news"]  # only if the profile can't be read
 _UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Zuvo-feeds/1.0",
        "Accept": "application/json, application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8"}
 
@@ -235,6 +237,27 @@ SOURCES: dict[str, Callable[[str, int], list[dict]]] = {"hn": hn, "devto": devto
 # ------------------------------------------------------------------ what to look for
 
 
+def _starter_topics() -> list[str]:
+    try:
+        from . import user_profile
+
+        return user_profile.feed_topics()
+    except Exception:
+        logger.debug("no profile for feed topics", exc_info=True)
+        return list(DEFAULT_INTERESTS)
+
+
+def _wants_tech_feeds() -> bool:
+    """The developer feeds (Hacker News, GitHub trending, arXiv, dev.to, engineering blogs) only for technical
+    people. Before 2026-12-16 everyone got them, whoever they were."""
+    try:
+        from . import user_profile
+
+        return user_profile.is_tech()
+    except Exception:
+        return False
+
+
 def interests(limit: int = MAX_QUERIES) -> list[str]:
     """Search phrases: your Direction path and profile focus first (as you wrote them), then the words you open most."""
     out: list[str] = []
@@ -263,7 +286,7 @@ def interests(limit: int = MAX_QUERIES) -> list[str]:
             continue
         seen.add(key)
         final.append(q.strip())
-    for q in DEFAULT_INTERESTS:  # never empty: a new user still gets searches, their own come first
+    for q in _starter_topics():  # never empty: a new user still gets searches, their own come first
         if len(final) >= min(limit, 4) or q in seen:
             continue
         if not set(knowstore.words(q)) & disliked:
@@ -288,7 +311,7 @@ def _store(item: dict, query: str, source: str) -> str:
 def _jobs(queries: list[str], more: bool, sources: list[str] | None, broad: bool) -> list[tuple]:
     """(source, topic, call) for one round. Broad feeds only on a normal refresh; Load more pages the searches."""
     jobs = []
-    if broad:
+    if broad and _wants_tech_feeds():
         for name, (topic, fn) in BROAD.items():
             if sources is None or name in sources:
                 jobs.append((name, topic, fn))

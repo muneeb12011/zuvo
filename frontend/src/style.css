@@ -1907,3 +1907,23 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .acct-note { margin: 18px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--text-3); }
 @keyframes acctPulse { 50% { opacity: .65; } }
 @media (prefers-reduced-motion: reduce) { .acct-pill.busy { animation: none; } }
+
+/* ================================================================ who you are (profile-ui.ts) */
+.profileEditor .pfRole { flex-wrap: wrap; }
+.profileEditor .pfRole span { width: auto; flex-basis: 100%; }
+.pfFields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 4px 0 12px; }
+.pfFieldCard { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 9px 10px;
+  text-align: left; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface);
+  color: var(--text); font: inherit; cursor: pointer; }
+.pfFieldCard:hover { background: var(--surface-2); }
+.pfFieldCard b { font-size: 13px; font-weight: 600; }
+.pfFieldCard span { font-size: 11.5px; line-height: 1.35; color: var(--text-3); }
+.pfFieldCard[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.pfFieldCard[aria-checked="true"] b { color: var(--accent); }
+.pfLevel { margin-bottom: 12px; flex-wrap: wrap; }
+.pfNudge { display: flex; flex-direction: column; gap: 6px; margin: 8px var(--gutter, 12px); padding: 12px;
+  border: 1px solid var(--accent-ring); border-radius: var(--r-md); background: var(--accent-soft); }
+.pfNudge > b { font-size: 14px; color: var(--text); }
+.pfNudge > p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.pfNudgeGrid { margin: 4px 0 0; }
+.pfNudge > .obLink { align-self: flex-start; }

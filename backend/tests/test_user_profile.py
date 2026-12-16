@@ -22,7 +22,7 @@ def test_empty_profile_has_every_field():
     p = user_profile.get()
     assert p["role"] == "" and p["stack"] == [] and p["tone"] == "friendly"
     assert user_profile.is_empty()
-    assert "what they do" in user_profile.missing()
+    assert "what kind of work they do" in user_profile.missing()
 
 
 def test_update_cleans_and_dedupes():
@@ -98,3 +98,64 @@ def test_update_profile_is_always_available():
     from app import toolsets
 
     assert "update_profile" in toolsets.CORE
+
+
+# ------------------------------------------------------------------ who they are, not assumed (2026-12-16)
+
+
+def test_field_and_level_are_saved_and_checked():
+    p = user_profile.update({"field": "Business", "level": "new"})
+    assert p["field"] == "business" and p["level"] == "new"
+    p = user_profile.update({"field": "astronaut", "level": "wizard"})  # not on the list: ignored
+    assert p["field"] == "business" and p["level"] == "new"
+    assert user_profile.update({"field": ""})["field"] == ""  # can be cleared
+
+
+def test_nobody_is_a_developer_by_default():
+    assert not user_profile.is_tech()
+    topics = user_profile.feed_topics()
+    assert not any(w in " ".join(topics) for w in ("programming", "software", "machine learning"))
+    block = user_profile.prompt_block()
+    assert "Never assume they write code" in block and "default to their stack" not in block
+    focus, stack = user_profile.suggestions()
+    assert focus[0] != "Coding" and stack[0] != "Python"
+
+
+def test_a_field_brings_its_own_suggestions_and_feed_topics():
+    focus, stack = user_profile.suggestions("teacher")
+    assert "Lesson plans" in focus and "Google Classroom" in stack and "Python" not in stack
+    user_profile.update({"field": "student"})
+    assert user_profile.feed_topics() == ["study tips", "online courses", "scholarships"]
+    pub = user_profile.public()
+    assert pub["focus_suggestions"][0] == "Study plans" and len(pub["fields"]) == len(user_profile.FIELDS)
+    assert [lv["id"] for lv in pub["levels"]] == ["new", "basic", "comfortable", "expert"]
+
+
+def test_developers_still_get_developer_things():
+    user_profile.update({"field": "software"})
+    assert user_profile.is_tech() and "programming" in user_profile.feed_topics()
+    assert "default to their stack" in user_profile.prompt_block()
+
+
+def test_older_installs_with_a_developer_stack_stay_technical():
+    user_profile.update({"role": "Full-stack developer", "stack": ["TypeScript", "FastAPI"]})  # no field picked yet
+    assert user_profile.is_tech() and "programming" in user_profile.feed_topics()
+
+
+def test_a_beginner_gets_plain_step_by_step_help():
+    user_profile.update({"field": "business", "level": "new"})
+    block = user_profile.prompt_block()
+    assert "Field: Business owner / shop" in block and "one step at a time" in block and "No jargon" in block
+
+
+def test_missing_asks_what_kind_of_work_first():
+    assert "what kind of work they do" in user_profile.missing()
+    user_profile.update({"field": "teacher"})
+    assert "what kind of work they do" not in user_profile.missing()
+
+
+def test_the_tool_can_save_the_field_from_conversation():
+    from app.tools.profile_tools import update_profile
+
+    r = update_profile(field="creator", level="comfortable")
+    assert user_profile.get()["field"] == "creator" and "field: creator" in r.text

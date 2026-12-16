@@ -30,6 +30,10 @@ from . import ToolResult, tool
         "remove_stack": {"type": "array", "items": {"type": "string"}},
         "remove_focus": {"type": "array", "items": {"type": "string"}},
         "replace_lists": {"type": "boolean"},
+        "field": {"type": "string", "enum": [f["id"] for f in user_profile.FIELDS],
+                  "description": "The kind of work they do, when they tell you (e.g. 'I run a shop' -> business)"},
+        "level": {"type": "string", "enum": list(user_profile.LEVELS),
+                  "description": "How comfortable they are with computers, when they tell you"},
     },
     category="assistant",
 )
@@ -46,6 +50,8 @@ def update_profile(
     remove_stack: list[str] | None = None,
     remove_focus: list[str] | None = None,
     replace_lists: bool = False,
+    field: str | None = None,
+    level: str | None = None,
 ) -> ToolResult:
     ident: dict[str, str] = {}
     if name is not None and name.strip():
@@ -57,7 +63,8 @@ def update_profile(
     if ident:
         settings.update(ident)
 
-    values = {"role": role, "work": work, "stack": stack, "focus": focus, "tone": tone, "about": about}
+    values = {"role": role, "work": work, "stack": stack, "focus": focus, "tone": tone, "about": about,
+              "field": field, "level": level}
     values = {k: v for k, v in values.items() if v is not None}
     changed = bool(ident or values or remove_stack or remove_focus)
     if values:
@@ -72,6 +79,8 @@ def update_profile(
         f"name: {config.USER_NAME or '(unknown)'}",
         f"call them: {config.USER_TITLE or '(their name, rarely)'}",
         f"city: {config.HOME_CITY or '(unknown)'}",
+        f"field: {p['field'] or '(unknown)'}",
+        f"with computers: {p['level'] or '(unknown)'}",
         f"role: {p['role'] or '(unknown)'}",
         f"working on: {p['work'] or '(unknown)'}",
         f"stack: {', '.join(p['stack']) or '(unknown)'}",

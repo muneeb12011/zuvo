@@ -164,25 +164,53 @@ def test_fetch_stores_posts_and_pauses_failing_sources(monkeypatch):
     assert f["kind"] == "discover" and f["source_name"] == "Hacker News" and f["topic"] == "rust"
 
 
-def test_new_user_still_gets_a_full_feed(monkeypatch):
-    """No profile, no Direction, no clicks: broad feeds plus default searches, never an empty Feeds page."""
-    assert discover.interests()[:2] == discover.DEFAULT_INTERESTS[:2]
+def _feed_sources(monkeypatch):
     seen = []
 
     def search(q, page):
         seen.append(q)
-        return []
+        return [{"title": f"News about {q}", "summary": "", "url": f"https://news.example.com/{len(seen)}",
+                 "ts": time.time(), "site": "Google News", "id": f"g{len(seen)}"}]
 
-    monkeypatch.setattr(discover, "SOURCES", {"hn": search})
+    monkeypatch.setattr(discover, "SOURCES", {"gnews": search})
     monkeypatch.setattr(discover, "BROAD", {
         "arxiv": ("AI research", lambda: [{"title": "A new model", "summary": "", "url": "https://arxiv.org/abs/1", "ts": time.time(),
                                            "site": "arXiv", "id": "ax1"}]),
         "lobsters": ("Engineering", lambda: (_ for _ in ()).throw(OSError("down")))})
+    return seen
+
+
+def test_new_user_gets_a_full_feed_but_not_a_developers_one(monkeypatch):
+    """No profile, no Direction, no clicks: general searches fill Feeds. Developer sources (arXiv, Lobsters...) are
+    not assumed: before 2026-12-16 every new user got programming and AI research, whoever they were."""
+    from app import user_profile
+
+    seen = _feed_sources(monkeypatch)
+    assert discover.interests() == user_profile.feed_topics() and "programming" not in discover.interests()
     r = discover.fetch()
-    assert r["added"] == 1 and r["errors"] == 1 and sorted(seen) == sorted(discover.DEFAULT_INTERESTS)
-    assert knowstore.counts()["discover"] == 1 and knowstore.latest()[0]["topic"] == "AI research"
-    assert discover.status()["last_round"]["sources"]["lobsters"]["error"] == "OSError"
-    assert discover.fetch(more=True)["added"] == 0  # Load more pages the searches only
+    assert r["added"] == len(seen) >= 3 and "arxiv" not in discover.status()["last_round"]["sources"]
+    assert all(f["topic"] != "AI research" for f in knowstore.latest())
+    assert discover.fetch(more=True)["added"] >= 0  # Load more pages the searches only
+
+
+def test_a_shop_owner_gets_their_own_field(monkeypatch):
+    from app import user_profile
+
+    user_profile.update({"field": "business"})
+    seen = _feed_sources(monkeypatch)
+    discover.fetch()
+    assert "small business" in seen and not any("programming" in q for q in seen)
+    assert "arxiv" not in discover.status()["last_round"]["sources"]
+
+
+def test_a_developer_still_gets_the_developer_feeds(monkeypatch):
+    from app import user_profile
+
+    user_profile.update({"field": "software"})
+    _feed_sources(monkeypatch)
+    r = discover.fetch()
+    assert r["errors"] == 1 and discover.status()["last_round"]["sources"]["lobsters"]["error"] == "OSError"
+    assert any(f["topic"] == "AI research" for f in knowstore.latest())
 
 
 def test_offline_round_retries_soon(monkeypatch):

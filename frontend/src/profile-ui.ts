@@ -2,15 +2,24 @@
  * "About you": the profile Zuvo keeps about the person he works for (backend: user_profile.py).
  *
  * One editor, used twice: as step 2 of the setup wizard (#obProfile) and under Settings > About you
- * (#profileEditor). It asks who you are, what you're working on, your stack and everyday apps, what you want help
- * with, and how Zuvo should talk to you. Stack and focus are chips: tap a suggestion, or type your own and press
- * Enter.
+ * (#profileEditor). It asks what kind of work you do (a list of fields, so Zuvo never assumes everyone is a software
+ * developer), how comfortable you are with computers, who you are in your own words, what you're working on, your
+ * everyday apps, what you want help with, and how Zuvo should talk to you. The app and help-with suggestions follow
+ * the field you pick. Apps and focus are chips: tap a suggestion, or type your own and press Enter.
+ *
+ * Installs from before the field question get a one-time card in the conversation (profileNudge).
  *
  * Like lessons-ui.ts it is a plain script: no import/export, and every top-level name starts with `profile` so
  * nothing collides with renderer.ts.
  */
 
+interface ProfileField { id: string; label: string; hint: string; goals: string[]; tools: string[] }
+
 interface ProfileView {
+  field?: string;
+  level?: string;
+  fields?: ProfileField[];
+  levels?: { id: string; label: string }[];
   role: string;
   work: string;
   stack: string[];
@@ -28,7 +37,7 @@ interface ProfileView {
 
 interface ProfileEditor {
   fill(p: ProfileView): void;
-  collect(): { role: string; work: string; stack: string[]; focus: string[]; tone: string; about: string };
+  collect(): { field: string; level: string; role: string; work: string; stack: string[]; focus: string[]; tone: string; about: string };
   onChange(fn: () => void): void;
   focusFirst(): void;
 }
@@ -95,12 +104,63 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
   const changed = () => listeners.forEach((fn) => fn());
   host.replaceChildren();
 
-  const roleField = profileEl("label", "field pfField");
-  roleField.appendChild(profileEl("span", "", "I'm a"));
+  // What kind of work: a grid of options. Picking one swaps the app and help-with suggestions for that field.
+  const fieldLabel = profileEl("p", "obLabel", "What kind of work do you do?");
+  const fieldGrid = profileEl("div", "pfFields");
+  fieldGrid.setAttribute("role", "radiogroup");
+  fieldGrid.setAttribute("aria-label", "What kind of work you do");
+  let fieldValue = "";
+  let fields: ProfileField[] = [];
+  let baseFocus: string[] = [];
+  let baseStack: string[] = [];
+  const renderFields = () => {
+    fieldGrid.replaceChildren(
+      ...fields.map((f) => {
+        const b = profileEl("button", "pfFieldCard");
+        b.type = "button";
+        b.dataset.field = f.id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(f.id === fieldValue));
+        b.append(profileEl("b", "", f.label), profileEl("span", "", f.hint));
+        b.addEventListener("click", () => {
+          fieldValue = f.id === fieldValue ? "" : f.id;
+          const picked = fields.find((x) => x.id === fieldValue);
+          stack.set(stack.get(), picked ? picked.tools : baseStack);
+          focus.set(focus.get(), picked ? picked.goals : baseFocus);
+          renderFields();
+          changed();
+        });
+        return b;
+      }),
+    );
+  };
+
+  const levelLabel = profileEl("p", "obLabel", "How comfortable are you with computers?");
+  const level = profileEl("div", "segmented pfLevel");
+  level.setAttribute("role", "radiogroup");
+  level.setAttribute("aria-label", "How comfortable you are with computers");
+  let levelValue = "";
+  let levels: { id: string; label: string }[] = [];
+  const renderLevel = () => {
+    level.replaceChildren(
+      ...levels.map((l) => {
+        const b = profileEl("button", "", l.label);
+        b.type = "button";
+        b.dataset.level = l.id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(l.id === levelValue));
+        b.addEventListener("click", () => { levelValue = l.id; renderLevel(); changed(); });
+        return b;
+      }),
+    );
+  };
+
+  const roleField = profileEl("label", "field pfField pfRole");
+  roleField.appendChild(profileEl("span", "", "In your own words, I'm a"));
   const role = profileEl("input");
   role.type = "text";
   role.maxLength = 120;
-  role.placeholder = "e.g. Founder of a web agency, Python developer, student";
+  role.placeholder = "e.g. shop owner in Lahore, second-year BBA student, primary school teacher";
   role.autocomplete = "off";
   const roleList = profileEl("datalist");
   roleList.id = `${host.id}Roles`;
@@ -111,9 +171,9 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
   const work = profileEl("textarea", "pfText");
   work.maxLength = 400;
   work.rows = 2;
-  work.placeholder = "e.g. Getting clients for my agency on Facebook and LinkedIn, and shipping our booking app";
+  work.placeholder = "e.g. Getting more customers for my shop, finishing my thesis, organising this term's lessons";
 
-  const stack = profileChips("Your stack and everyday apps", "add your own and press Enter", changed);
+  const stack = profileChips("Apps and tools you use every day", "add your own and press Enter", changed);
   const focus = profileChips("What should I help with most?", "add your own and press Enter", changed);
 
   const toneLabel = profileEl("p", "obLabel", "How should I talk to you?");
@@ -143,7 +203,8 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
   about.rows = 2;
   about.placeholder = "e.g. I write in a casual tone, I'm in Pakistan (PKT), never post anything without showing me first";
 
-  host.append(roleField, workLabel, work, stack.root, focus.root, toneLabel, tone, toneHint, aboutLabel, about);
+  host.append(fieldLabel, fieldGrid, levelLabel, level, roleField, workLabel, work, stack.root, focus.root, toneLabel, tone,
+              toneHint, aboutLabel, about);
   for (const e of [role, work, about]) e.addEventListener("input", changed);
 
   return {
@@ -152,14 +213,26 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
       work.value = p.work ?? "";
       about.value = p.about ?? "";
       roleList.replaceChildren(...(p.role_suggestions ?? []).map((r) => { const o = profileEl("option"); o.value = r; return o; }));
-      stack.set(p.stack ?? [], p.stack_suggestions ?? []);
-      focus.set(p.focus ?? [], p.focus_suggestions ?? []);
+      fields = p.fields ?? [];
+      fieldValue = p.field ?? "";
+      levels = p.levels ?? [];
+      levelValue = p.level ?? "";
+      const picked = fields.find((x) => x.id === fieldValue);
+      // The general lists (no field yet) are what the backend sends when none is picked; remember them for un-picking.
+      if (!picked) { baseFocus = p.focus_suggestions ?? []; baseStack = p.stack_suggestions ?? []; }
+      else if (!baseFocus.length) { baseFocus = p.focus_suggestions ?? []; baseStack = p.stack_suggestions ?? []; }
+      stack.set(p.stack ?? [], picked ? picked.tools : p.stack_suggestions ?? []);
+      focus.set(p.focus ?? [], picked ? picked.goals : p.focus_suggestions ?? []);
+      renderFields();
+      renderLevel();
       tones = p.tones ?? [];
       toneValue = p.tone || "friendly";
       renderTone();
     },
     collect() {
       return {
+        field: fieldValue,
+        level: levelValue,
         role: role.value.trim(),
         work: work.value.trim(),
         stack: stack.get(),
@@ -169,7 +242,7 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
       };
     },
     onChange(fn) { listeners.push(fn); },
-    focusFirst() { role.focus(); },
+    focusFirst() { (fieldGrid.querySelector("button") as HTMLButtonElement | null ?? role).focus(); },
   };
 }
 
@@ -194,10 +267,57 @@ function profileInit() {
   }
 }
 
+// ---------------------------------------------------------------- the one-time "what do you do?" card
+
+const PROFILE_NUDGE_KEY = "zuvo.fieldNudge";
+
+/** Installs from before the field question: ask once, in the conversation, so Zuvo stops guessing. One tap saves. */
+function profileNudge(p: ProfileView) {
+  if (p.field || !(p.fields ?? []).length || document.getElementById("pfNudge")) return;
+  if (document.body.classList.contains("onboard-open")) return;  // the setup asks it anyway
+  try {
+    const later = Number(localStorage.getItem(PROFILE_NUDGE_KEY) || 0);
+    if (later && Date.now() < later) return;
+  } catch { /* storage unavailable: ask this time */ }
+  const stream = document.getElementById("stream");
+  if (!stream) return;
+  const card = profileEl("div", "pfNudge");
+  card.id = "pfNudge";
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", "What kind of work do you do?");
+  card.append(
+    profileEl("b", "", "What kind of work do you do?"),
+    profileEl("p", "", "So I suggest the right things and stop guessing. Your feeds and tips will follow it."),
+  );
+  const grid = profileEl("div", "pfFields pfNudgeGrid");
+  for (const f of p.fields ?? []) {
+    const b = profileEl("button", "pfFieldCard");
+    b.type = "button";
+    b.dataset.field = f.id;
+    b.append(profileEl("b", "", f.label), profileEl("span", "", f.hint));
+    b.addEventListener("click", () => {
+      hudAction("profile_save", { values: { field: f.id } });
+      card.replaceChildren(profileEl("p", "", `Got it: ${f.label}. You can add more under Settings, About you.`));
+      setTimeout(() => card.remove(), 5000);
+    });
+    grid.appendChild(b);
+  }
+  const later = profileEl("button", "obLink", "Not now");
+  later.type = "button";
+  later.addEventListener("click", () => {
+    try { localStorage.setItem(PROFILE_NUDGE_KEY, String(Date.now() + 7 * 864e5)); } catch { /* fine */ }
+    card.remove();
+  });
+  card.append(grid, later);
+  stream.appendChild(card);
+}
+
 /** Called by the renderer whenever the backend sends the profile (hello, setup state, or after a change). */
 function renderProfile(p?: ProfileView) {
   if (!p) return;
   profileInit();
+  if (p.field) { const c = document.getElementById("pfNudge"); if (c?.querySelector(".pfFields")) c.remove(); }
+  else setTimeout(() => profileNudge(p), 1500);  // after the hello settles and the setup wizard (if any) opens
   // The wizard is filled once, when it opens (profileWizardFill), so a reply arriving mid-typing can't wipe it.
   // Don't overwrite what someone is in the middle of typing in Settings.
   const st = document.getElementById("profileEditor");
