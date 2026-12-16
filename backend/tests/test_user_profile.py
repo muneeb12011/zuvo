@@ -159,3 +159,36 @@ def test_the_tool_can_save_the_field_from_conversation():
 
     r = update_profile(field="creator", level="comfortable")
     assert user_profile.get()["field"] == "creator" and "field: creator" in r.text
+
+
+def test_experience_and_purpose_are_saved_and_told_to_the_model():
+    p = user_profile.update({"experience": "Beginner", "purpose": ["Learn something new", "Pass my theory test"]})
+    assert p["experience"] == "beginner" and p["purpose"] == ["Learn something new", "Pass my theory test"]
+    assert user_profile.update({"experience": "grandmaster"})["experience"] == "beginner"  # not on the list
+    block = user_profile.prompt_block()
+    assert "In their field: Beginner" in block and "Why they use you: Learn something new" in block
+    assert "here to learn" in block
+
+
+def test_someone_here_only_to_get_work_done_is_not_given_lessons():
+    user_profile.update({"experience": "expert", "purpose": ["Get my work done faster"]})
+    assert not user_profile.is_learning() and "here to learn" not in user_profile.prompt_block()
+
+
+def test_the_field_list_covers_far_more_than_developers():
+    ids = [f["id"] for f in user_profile.FIELDS]
+    assert len(ids) >= 24 and ids[-1] == "other" and len(set(ids)) == len(ids)
+    for want in ("engineering", "legal", "realestate", "hospitality", "hr", "jobseeker", "personal", "agriculture"):
+        assert want in ids
+    assert all(f["goals"] and f["tools"] and f["topics"] for f in user_profile.FIELDS if f["id"] != "other")
+    assert sum(1 for f in user_profile.FIELDS if f.get("tech")) == 1  # only Software & IT is "technical"
+    pub = user_profile.public()
+    assert [e["id"] for e in pub["experiences"]] == ["beginner", "intermediate", "advanced", "expert"]
+    assert "Learn something new" in pub["purpose_suggestions"]
+
+
+def test_the_tool_saves_experience_and_purpose():
+    from app.tools.profile_tools import update_profile
+
+    r = update_profile(experience="intermediate", purpose=["Grow my business"])
+    assert user_profile.get()["experience"] == "intermediate" and "here for: Grow my business" in r.text

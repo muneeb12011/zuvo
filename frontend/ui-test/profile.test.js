@@ -55,9 +55,15 @@ const FIELDS = [
 ];
 const LEVELS = [{ id: "new", label: "New to computers" }, { id: "basic", label: "I know the basics" },
   { id: "comfortable", label: "Comfortable" }, { id: "expert", label: "Power user" }];
+const EXTRA = Array.from({ length: 14 }, (_, i) => ({ id: `extra${i}`, label: `Extra field ${i}`, hint: "more", goals: [`Goal ${i}`], tools: [`Tool ${i}`] }));
+const MANY = [...FIELDS.slice(0, 3), ...EXTRA, FIELDS[3]];  // 18 fields, "other" last, like the real list
+const EXPERIENCES = [{ id: "beginner", label: "Beginner" }, { id: "intermediate", label: "Intermediate" },
+  { id: "advanced", label: "Advanced" }, { id: "expert", label: "Expert" }];
+const PURPOSES = ["Get my work done faster", "Learn something new", "Grow my business", "Just exploring"];
 const profile = (over = {}) => ({
   field: "", level: "", role: "", work: "", stack: [], focus: [], tone: "friendly", about: "",
   tones: [{ id: "friendly", label: "Friendly", hint: "Warm" }], fields: FIELDS, levels: LEVELS,
+  experience: "", purpose: [], experiences: EXPERIENCES, purpose_suggestions: PURPOSES,
   focus_suggestions: ["Emails", "Spreadsheets", "Coding"], stack_suggestions: ["Chrome", "WhatsApp", "VS Code"],
   role_suggestions: ["Shop owner", "Student"], ...over,
 });
@@ -130,6 +136,38 @@ const chips = (root) => [...root.querySelectorAll(".pfChip")].map((b) => b.textC
   check("setup step 2 asks who you are and what you want to do", /Who are you, and what do you want to do/.test(step.textContent));
   check("it says anyone can use Zuvo, not only developers", /shop owner, a student, a teacher, a developer/.test(step.textContent));
   check("the setup step has the field list too", d.querySelectorAll("#obProfile .pfFieldCard").length === FIELDS.length);
+  w.close();
+
+  // ---------------------------------------------------------------- the longer list, experience and purpose
+  w = page();
+  ({ d } = await ready(w, profile({ fields: MANY, field: "extra12" })));
+  const ed2 = d.getElementById("profileEditor");
+  let cards = ed2.querySelectorAll(".pfFieldCard");
+  check("a long field list starts short, with More fields", cards.length === 13 && /More fields \(5\)/.test(ed2.textContent), String(cards.length));
+  check("a saved field further down the list is still shown", !!ed2.querySelector('[data-field="extra12"]') && !!ed2.querySelector('[data-field="other"]'));
+  click(w, ed2.querySelector(".pfFieldMore"));
+  check("More fields shows them all", ed2.querySelectorAll(".pfFieldCard").length === MANY.length && /Fewer/.test(ed2.textContent));
+  check("it asks how experienced you are in your field", /How experienced are you in your field/.test(ed2.textContent) && ed2.querySelectorAll("[data-experience]").length === 4);
+  check("it asks what brings you to Zuvo, with choices", /What brings you to Zuvo/.test(ed2.textContent) && chips(ed2).includes("Learn something new"));
+  click(w, ed2.querySelector('[data-experience="beginner"]'));
+  click(w, [...ed2.querySelectorAll(".pfChip")].find((b) => b.textContent === "Learn something new"));
+  const own = [...ed2.querySelectorAll(".pfChipInput")].find((i) => /own words/.test(i.placeholder));
+  own.value = "Pass my driving theory test";
+  own.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const sock2 = sockets[sockets.length - 1];
+  click(w, d.getElementById("profileSave"));
+  const saved2 = sock2.sent.filter((m) => m.type === "action" && m.name === "profile_save").pop();
+  check("Save sends the experience and what brings you, your own words too", saved2 && saved2.args.values.experience === "beginner"
+    && saved2.args.values.purpose.includes("Learn something new") && saved2.args.values.purpose.includes("Pass my driving theory test"), JSON.stringify(saved2?.args?.values));
+  w.close();
+
+  w = page();
+  ({ d } = await ready(w, profile({ fields: MANY })));
+  await wait(1700);
+  const nudge = d.getElementById("pfNudge");
+  check("the one-time card starts short too", nudge.querySelectorAll(".pfFieldCard:not([hidden])").length === 12 && !!nudge.querySelector(".pfFieldMore"));
+  click(w, nudge.querySelector(".pfFieldMore"));
+  check("and opens up to every field", nudge.querySelectorAll(".pfFieldCard:not([hidden])").length === MANY.length);
   w.close();
 
   check("no runtime errors", errors.length === 0, errors.join("\n"));

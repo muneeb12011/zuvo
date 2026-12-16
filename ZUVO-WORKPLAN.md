@@ -124,6 +124,12 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     the field. Older installs with no field get a one-time "What kind of work do you do?" card (Not now = 7 days).
   - Tests: test_user_profile.py (+8), test_direction.py (feeds by field), ui-test/profile.test.js (17).
     Backend 2,070 pass.
+- 2026-12-16: profile questions extended (patch 5, not yet shipped): 26 fields (Engineering, Law, Real estate, Food &
+  hospitality, Trades, Logistics, Agriculture, HR, Customer support, Media, Research, Government & NGO, Looking for
+  work, Personal use were added; the list shows 12 plus "More fields"), "How experienced are you in your field?"
+  (EXPERIENCE beginner..expert) and "What brings you to Zuvo?" (PURPOSES plus your own words). Learners and beginners
+  get a short "how it works / next step to learn" line with answers (user_profile.is_learning). Tests: profile +4
+  backend, +9 HUD checks; backend 2,074 pass.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

@@ -1927,3 +1927,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .pfNudge > p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
 .pfNudgeGrid { margin: 4px 0 0; }
 .pfNudge > .obLink { align-self: flex-start; }
+.pfFieldMore { min-height: 54px; border: 1px dashed var(--border-2); border-radius: var(--r-md); background: transparent;
+  color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.pfFieldMore:hover { color: var(--text); background: var(--surface); }
+.pfFieldCard[hidden] { display: none; }

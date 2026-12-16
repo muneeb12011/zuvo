@@ -34,6 +34,10 @@ from . import ToolResult, tool
                   "description": "The kind of work they do, when they tell you (e.g. 'I run a shop' -> business)"},
         "level": {"type": "string", "enum": list(user_profile.LEVELS),
                   "description": "How comfortable they are with computers, when they tell you"},
+        "experience": {"type": "string", "enum": list(user_profile.EXPERIENCE),
+                       "description": "How experienced they are in their own field, when they tell you"},
+        "purpose": {"type": "array", "items": {"type": "string"},
+                    "description": "Why they use Zuvo, e.g. 'Learn something new', 'Grow my business'"},
     },
     category="assistant",
 )
@@ -52,6 +56,8 @@ def update_profile(
     replace_lists: bool = False,
     field: str | None = None,
     level: str | None = None,
+    experience: str | None = None,
+    purpose: list[str] | None = None,
 ) -> ToolResult:
     ident: dict[str, str] = {}
     if name is not None and name.strip():
@@ -64,7 +70,7 @@ def update_profile(
         settings.update(ident)
 
     values = {"role": role, "work": work, "stack": stack, "focus": focus, "tone": tone, "about": about,
-              "field": field, "level": level}
+              "field": field, "level": level, "experience": experience, "purpose": purpose}
     values = {k: v for k, v in values.items() if v is not None}
     changed = bool(ident or values or remove_stack or remove_focus)
     if values:
@@ -81,6 +87,8 @@ def update_profile(
         f"city: {config.HOME_CITY or '(unknown)'}",
         f"field: {p['field'] or '(unknown)'}",
         f"with computers: {p['level'] or '(unknown)'}",
+        f"experience in their field: {p['experience'] or '(unknown)'}",
+        f"here for: {', '.join(p['purpose']) or '(unknown)'}",
         f"role: {p['role'] or '(unknown)'}",
         f"working on: {p['work'] or '(unknown)'}",
         f"stack: {', '.join(p['stack']) or '(unknown)'}",

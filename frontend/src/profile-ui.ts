@@ -18,8 +18,12 @@ interface ProfileField { id: string; label: string; hint: string; goals: string[
 interface ProfileView {
   field?: string;
   level?: string;
+  experience?: string;
+  purpose?: string[];
   fields?: ProfileField[];
   levels?: { id: string; label: string }[];
+  experiences?: { id: string; label: string }[];
+  purpose_suggestions?: string[];
   role: string;
   work: string;
   stack: string[];
@@ -37,7 +41,7 @@ interface ProfileView {
 
 interface ProfileEditor {
   fill(p: ProfileView): void;
-  collect(): { field: string; level: string; role: string; work: string; stack: string[]; focus: string[]; tone: string; about: string };
+  collect(): { field: string; level: string; experience: string; purpose: string[]; role: string; work: string; stack: string[]; focus: string[]; tone: string; about: string };
   onChange(fn: () => void): void;
   focusFirst(): void;
 }
@@ -47,6 +51,36 @@ function profileEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text
   if (cls) e.className = cls;
   if (text) e.textContent = text;
   return e;
+}
+
+const PROFILE_FIELDS_SHOWN = 12;  // the rest behind "More fields", so setup isn't a wall of cards
+
+/** One segmented single choice (computer level, field experience). */
+function profileSegmented(label: string, aria: string, attr: string, changed: () => void) {
+  const title = profileEl("p", "obLabel", label);
+  const box = profileEl("div", "segmented pfLevel");
+  box.setAttribute("role", "radiogroup");
+  box.setAttribute("aria-label", aria);
+  let value = "";
+  let options: { id: string; label: string }[] = [];
+  const render = () => {
+    box.replaceChildren(
+      ...options.map((o) => {
+        const b = profileEl("button", "", o.label);
+        b.type = "button";
+        b.dataset[attr] = o.id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(o.id === value));
+        b.addEventListener("click", () => { value = o.id === value ? "" : o.id; render(); changed(); });
+        return b;
+      }),
+    );
+  };
+  return {
+    nodes: [title, box],
+    set(v: string, opts: { id: string; label: string }[]) { value = v; options = opts; render(); },
+    get(): string { return value; },
+  };
 }
 
 /** A chip picker: suggestions you tap, plus your own entries typed into a box. */
@@ -110,12 +144,16 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
   fieldGrid.setAttribute("role", "radiogroup");
   fieldGrid.setAttribute("aria-label", "What kind of work you do");
   let fieldValue = "";
+  let fieldsOpen = false;
   let fields: ProfileField[] = [];
   let baseFocus: string[] = [];
   let baseStack: string[] = [];
   const renderFields = () => {
-    fieldGrid.replaceChildren(
-      ...fields.map((f) => {
+    const pickedIdx = fields.findIndex((f) => f.id === fieldValue);
+    const shown = fieldsOpen ? fields : fields.filter((f, i) =>
+      i < PROFILE_FIELDS_SHOWN - 1 || f.id === "other" || i === pickedIdx);
+    const more = fields.length - shown.length;
+    const cards = shown.map((f) => {
         const b = profileEl("button", "pfFieldCard");
         b.type = "button";
         b.dataset.field = f.id;
@@ -131,8 +169,14 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
           changed();
         });
         return b;
-      }),
-    );
+      });
+    if (more > 0 || fieldsOpen) {
+      const t = profileEl("button", "pfFieldMore", fieldsOpen ? "Fewer" : `More fields (${more})`);
+      t.type = "button";
+      t.addEventListener("click", () => { fieldsOpen = !fieldsOpen; renderFields(); });
+      cards.push(t);
+    }
+    fieldGrid.replaceChildren(...cards);
   };
 
   const levelLabel = profileEl("p", "obLabel", "How comfortable are you with computers?");
@@ -154,6 +198,9 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
       }),
     );
   };
+
+  const experience = profileSegmented("How experienced are you in your field?", "Experience in your field", "experience", changed);
+  const purpose = profileChips("What brings you to Zuvo?", "or say it in your own words and press Enter", changed);
 
   const roleField = profileEl("label", "field pfField pfRole");
   roleField.appendChild(profileEl("span", "", "In your own words, I'm a"));
@@ -203,7 +250,7 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
   about.rows = 2;
   about.placeholder = "e.g. I write in a casual tone, I'm in Pakistan (PKT), never post anything without showing me first";
 
-  host.append(fieldLabel, fieldGrid, levelLabel, level, roleField, workLabel, work, stack.root, focus.root, toneLabel, tone,
+  host.append(fieldLabel, fieldGrid, levelLabel, level, ...experience.nodes, purpose.root, roleField, workLabel, work, stack.root, focus.root, toneLabel, tone,
               toneHint, aboutLabel, about);
   for (const e of [role, work, about]) e.addEventListener("input", changed);
 
@@ -217,6 +264,8 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
       fieldValue = p.field ?? "";
       levels = p.levels ?? [];
       levelValue = p.level ?? "";
+      experience.set(p.experience ?? "", p.experiences ?? []);
+      purpose.set(p.purpose ?? [], p.purpose_suggestions ?? []);
       const picked = fields.find((x) => x.id === fieldValue);
       // The general lists (no field yet) are what the backend sends when none is picked; remember them for un-picking.
       if (!picked) { baseFocus = p.focus_suggestions ?? []; baseStack = p.stack_suggestions ?? []; }
@@ -233,6 +282,8 @@ function profileMakeEditor(host: HTMLElement): ProfileEditor {
       return {
         field: fieldValue,
         level: levelValue,
+        experience: experience.get(),
+        purpose: purpose.get(),
         role: role.value.trim(),
         work: work.value.trim(),
         stack: stack.get(),
@@ -290,8 +341,10 @@ function profileNudge(p: ProfileView) {
     profileEl("p", "", "So I suggest the right things and stop guessing. Your feeds and tips will follow it."),
   );
   const grid = profileEl("div", "pfFields pfNudgeGrid");
-  for (const f of p.fields ?? []) {
+  const all = p.fields ?? [];
+  all.forEach((f, i) => {
     const b = profileEl("button", "pfFieldCard");
+    if (i >= PROFILE_FIELDS_SHOWN - 1 && f.id !== "other") b.hidden = true;
     b.type = "button";
     b.dataset.field = f.id;
     b.append(profileEl("b", "", f.label), profileEl("span", "", f.hint));
@@ -301,6 +354,16 @@ function profileNudge(p: ProfileView) {
       setTimeout(() => card.remove(), 5000);
     });
     grid.appendChild(b);
+  });
+  const hiddenCount = grid.querySelectorAll(".pfFieldCard[hidden]").length;
+  if (hiddenCount) {
+    const more = profileEl("button", "pfFieldMore", `More fields (${hiddenCount})`);
+    more.type = "button";
+    more.addEventListener("click", () => {
+      grid.querySelectorAll<HTMLElement>(".pfFieldCard[hidden]").forEach((c) => (c.hidden = false));
+      more.remove();
+    });
+    grid.appendChild(more);
   }
   const later = profileEl("button", "obLink", "Not now");
   later.type = "button";

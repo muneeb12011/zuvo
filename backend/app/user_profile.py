@@ -8,6 +8,8 @@ editable from Settings > About you, or by just telling Zuvo):
   field    which kind of work they do, picked from FIELDS (software, business, student, teacher ...). Nothing in
            Zuvo assumes a software developer: feeds, suggestions and examples follow this (2026-12-16)
   level    how comfortable they are with computers, from LEVELS (new ... expert): how much Zuvo explains
+  experience  how experienced they are in their own field, from EXPERIENCE (beginner ... expert)
+  purpose  what brings them to Zuvo: PURPOSES picks plus their own words (get work done, learn, grow a business...)
   role     who they are in their own words ("Founder of a small agency", "Final-year CS student")
   work     what they are working on right now
   stack    tools, languages and apps they use every day
@@ -96,6 +98,72 @@ FIELDS: list[dict] = [
      "goals": ["Mood boards", "Client feedback", "Exporting files", "Portfolio", "Social posts", "Finding clients"],
      "tools": ["Figma", "Photoshop", "Illustrator", "Canva", "Behance", "Dribbble"],
      "topics": ["graphic design", "UI design", "design trends"]},
+    {"id": "engineering", "label": "Engineering", "hint": "Civil, mechanical, electrical, architecture",
+     "goals": ["Drawings and documents", "Calculations", "Project reports", "Site schedules", "Emails to clients",
+               "Learning new software"],
+     "tools": ["AutoCAD", "Excel", "SolidWorks", "Revit", "MATLAB", "Word"],
+     "topics": ["engineering news", "construction technology", "CAD tips"]},
+    {"id": "legal", "label": "Law & legal", "hint": "Lawyer, paralegal, legal assistant",
+     "goals": ["Drafting documents", "Case notes", "Research summaries", "Client letters", "Deadlines and hearings",
+               "Organising files"],
+     "tools": ["Word", "Outlook", "PDF tools", "Google Drive", "WhatsApp"],
+     "topics": ["legal news", "law practice tips"]},
+    {"id": "realestate", "label": "Real estate", "hint": "Agent, dealer, property manager",
+     "goals": ["Listings and ads", "Client follow-ups", "Property visits schedule", "Contracts", "Leads from portals",
+               "Rent and payments"],
+     "tools": ["WhatsApp", "Facebook", "Zameen.com", "Excel", "Canva", "Gmail"],
+     "topics": ["real estate market", "property investment"]},
+    {"id": "hospitality", "label": "Food & hospitality", "hint": "Restaurant, café, hotel, catering",
+     "goals": ["Orders and bookings", "Menus and prices", "Stock and suppliers", "Staff shifts", "Reviews and social posts",
+               "Daily sales"],
+     "tools": ["WhatsApp", "Foodpanda", "Excel", "Instagram", "Facebook", "Canva"],
+     "topics": ["restaurant business", "hospitality trends"]},
+    {"id": "trades", "label": "Trades & construction", "hint": "Contractor, electrician, workshop",
+     "goals": ["Quotes and estimates", "Job schedule", "Materials list", "Invoices", "Customer messages", "Photos of work"],
+     "tools": ["WhatsApp", "Excel", "Gmail", "Google Photos", "Facebook"],
+     "topics": ["construction industry", "trade business tips"]},
+    {"id": "logistics", "label": "Logistics & transport", "hint": "Delivery, shipping, fleet, warehouse",
+     "goals": ["Orders and dispatch", "Routes and tracking", "Driver schedules", "Invoices", "Stock in the warehouse",
+               "Customer updates"],
+     "tools": ["Excel", "WhatsApp", "Google Maps", "Gmail", "Google Sheets"],
+     "topics": ["logistics news", "supply chain"]},
+    {"id": "agriculture", "label": "Agriculture & farming", "hint": "Farm, livestock, agri-trade",
+     "goals": ["Crop and weather updates", "Expenses and sales", "Buyers and prices", "Records", "Learning new methods"],
+     "tools": ["WhatsApp", "Excel", "YouTube", "Facebook"],
+     "topics": ["agriculture news", "farming techniques", "crop prices"]},
+    {"id": "hr", "label": "HR & recruiting", "hint": "Hiring, people, training",
+     "goals": ["Job posts", "Screening CVs", "Interview schedules", "Offer letters", "Attendance and payroll",
+               "Employee records"],
+     "tools": ["LinkedIn", "Excel", "Outlook", "Word", "Google Forms", "Teams"],
+     "topics": ["recruiting", "HR best practices", "workplace trends"]},
+    {"id": "support", "label": "Customer support", "hint": "Call centre, help desk, client service",
+     "goals": ["Replying to customers", "Ticket summaries", "Templates", "Complaints follow-up", "Reports"],
+     "tools": ["Gmail", "WhatsApp", "Zendesk", "Excel", "Teams"],
+     "topics": ["customer service", "customer experience"]},
+    {"id": "media", "label": "Media & journalism", "hint": "Reporter, editor, writer, translator",
+     "goals": ["Research", "Drafting articles", "Transcribing interviews", "Fact checks", "Translations",
+               "Publishing schedule"],
+     "tools": ["Word", "Google Docs", "WordPress", "YouTube", "X (Twitter)"],
+     "topics": ["journalism", "media industry", "world news"]},
+    {"id": "science", "label": "Research & science", "hint": "Lab, academic, researcher",
+     "goals": ["Reading papers", "Summaries", "Data in spreadsheets", "Writing reports", "References",
+               "Experiment notes"],
+     "tools": ["Excel", "Word", "Google Scholar", "Zotero", "Python", "SPSS"],
+     "topics": ["scientific research", "science news"]},
+    {"id": "government", "label": "Government & NGO", "hint": "Public sector, non-profit, social work",
+     "goals": ["Letters and notices", "Reports", "Forms and records", "Meetings and minutes", "Project tracking"],
+     "tools": ["Word", "Excel", "Outlook", "PDF tools", "WhatsApp"],
+     "topics": ["public policy", "non-profit sector"]},
+    {"id": "jobseeker", "label": "Looking for work", "hint": "Between jobs or starting a career",
+     "goals": ["CV and cover letters", "Finding jobs", "Applying", "Interview practice", "Learning new skills",
+               "LinkedIn profile"],
+     "tools": ["LinkedIn", "Gmail", "Word", "Google Docs", "Indeed", "Rozee.pk"],
+     "topics": ["job market", "career tips", "interview tips"]},
+    {"id": "personal", "label": "Personal use / home", "hint": "Family, hobbies, everyday life",
+     "goals": ["Reminders", "Bills and budget", "Photos and files", "Shopping and prices", "Learning something new",
+               "Entertainment"],
+     "tools": ["WhatsApp", "YouTube", "Chrome", "Facebook", "Google Photos"],
+     "topics": ["technology tips", "lifestyle", "world news"]},
     {"id": "other", "label": "Something else", "hint": "Tell me in your own words below",
      "goals": [], "tools": [], "topics": []},
 ]
@@ -110,6 +178,29 @@ LEVELS = {
     "comfortable": ("Comfortable", "Normal explanations; skip the very basics."),
     "expert": ("Power user", "Be brief and precise. Skip basics and explanations they didn't ask for."),
 }
+
+# How experienced they are in their OWN field (separate from computers): how much Zuvo teaches vs. just does.
+EXPERIENCE = {
+    "beginner": ("Beginner", "They are new to their field: explain the why behind suggestions, define field terms, and "
+                 "point out the usual mistakes before they make them."),
+    "intermediate": ("Intermediate", "They know the basics of their field: explain only what is less common."),
+    "advanced": ("Advanced", "They know their field well: talk to them as a peer, no basics."),
+    "expert": ("Expert", "They are an expert in their field: be concise, give options and trade-offs, never lecture."),
+}
+
+# What brings them to Zuvo. Several can be picked, and they can add their own words.
+PURPOSES = [
+    "Get my work done faster",
+    "Automate boring tasks",
+    "Learn something new",
+    "Study for school or exams",
+    "Grow my business",
+    "Find a job or clients",
+    "Reach a goal I've set",
+    "Stay organised",
+    "Just exploring",
+]
+_LEARN = re.compile(r"\b(learn|study|studying|exam|course|skill|teach me|beginner)\b", re.I)
 
 # With no field chosen yet: a broad mix for anyone, coding only one choice among many.
 FOCUS = [
@@ -185,8 +276,8 @@ def _clean_list(value) -> list[str]:
 
 
 def _empty() -> dict:
-    return {"field": "", "level": "", "role": "", "work": "", "stack": [], "focus": [], "tone": DEFAULT_TONE,
-            "about": "", "updated": 0}
+    return {"field": "", "level": "", "experience": "", "purpose": [], "role": "", "work": "", "stack": [], "focus": [],
+            "tone": DEFAULT_TONE, "about": "", "updated": 0}
 
 
 def get() -> dict:
@@ -201,6 +292,9 @@ def get() -> dict:
             out[k] = _clean_text(raw.get(k, ""), _TEXT[k])
         out["stack"] = _clean_list(raw.get("stack"))
         out["focus"] = _clean_list(raw.get("focus"))
+        out["purpose"] = _clean_list(raw.get("purpose"))
+        exp = str(raw.get("experience") or "").strip().lower()
+        out["experience"] = exp if exp in EXPERIENCE else ""
         tone = str(raw.get("tone") or "").strip().lower()
         out["tone"] = tone if tone in TONES else DEFAULT_TONE
         field = str(raw.get("field") or "").strip().lower()
@@ -220,7 +314,7 @@ def update(values: dict, merge_lists: bool = False) -> dict:
         if k in values and values[k] is not None:
             cur[k] = _clean_text(values[k], limit)
             changed = True
-    for k in ("stack", "focus"):
+    for k in ("stack", "focus", "purpose"):
         if k in values and values[k] is not None:
             new = _clean_list(values[k])
             cur[k] = _clean_list(cur[k] + new) if merge_lists else new
@@ -230,7 +324,7 @@ def update(values: dict, merge_lists: bool = False) -> dict:
         if tone in TONES:
             cur["tone"] = tone
             changed = True
-    for k, allowed in (("field", _FIELD), ("level", LEVELS)):
+    for k, allowed in (("field", _FIELD), ("level", LEVELS), ("experience", EXPERIENCE)):
         if k in values and values[k] is not None:
             v = str(values[k]).strip().lower()
             if v == "" or v in allowed:
@@ -290,6 +384,8 @@ def public() -> dict:
         "fields": [{"id": f["id"], "label": f["label"], "hint": f["hint"],
                     "goals": suggestions(f["id"])[0], "tools": suggestions(f["id"])[1]} for f in FIELDS],
         "levels": [{"id": k, "label": v[0]} for k, v in LEVELS.items()],
+        "experiences": [{"id": k, "label": v[0]} for k, v in EXPERIENCE.items()],
+        "purpose_suggestions": PURPOSES,
         "focus_suggestions": focus_s,
         "stack_suggestions": stack_s,
         "role_suggestions": _ROLE_SUGGESTIONS,
@@ -302,6 +398,12 @@ def is_tech(p: dict | None = None) -> bool:
     if p.get("field"):
         return bool(_FIELD.get(p["field"], {}).get("tech"))
     return bool(_TECH_WORDS.search(" ".join([p.get("role", ""), " ".join(p.get("stack", []))])))
+
+
+def is_learning(p: dict | None = None) -> bool:
+    """They came to learn (picked a learning purpose, said so, or are a beginner in their field)."""
+    p = p or get()
+    return p.get("experience") == "beginner" or bool(_LEARN.search(" ".join(p.get("purpose", []))))
 
 
 def feed_topics(p: dict | None = None) -> list[str]:
@@ -318,7 +420,8 @@ def feed_topics(p: dict | None = None) -> list[str]:
 
 def is_empty() -> bool:
     p = get()
-    return not (p["field"] or p["level"] or p["role"] or p["work"] or p["stack"] or p["focus"] or p["about"])
+    return not (p["field"] or p["level"] or p["experience"] or p["purpose"] or p["role"] or p["work"] or p["stack"]
+                or p["focus"] or p["about"])
 
 
 def missing() -> list[str]:
@@ -387,6 +490,10 @@ def prompt_block() -> str:
         lines.append(f"- Who they are: {p['role']}")
     if p["level"]:
         lines.append(f"- With computers: {LEVELS[p['level']][0]}. {LEVELS[p['level']][1]}")
+    if p["experience"]:
+        lines.append(f"- In their field: {EXPERIENCE[p['experience']][0]}. {EXPERIENCE[p['experience']][1]}")
+    if p["purpose"]:
+        lines.append(f"- Why they use you: {', '.join(p['purpose'])}")
     if p["work"]:
         lines.append(f"- Working on: {p['work']}")
     if p["stack"]:
@@ -408,6 +515,10 @@ def prompt_block() -> str:
         "If they tell you something that changes this (new job, new project, new tool, a new name to use), "
         "call update_profile.",
     ]
+    if is_learning(p):
+        use.append("They are here to learn as well as to get things done: when you do something for them, say in a "
+                   "sentence how it works or how they could do it themselves next time, and suggest a good next step "
+                   "to learn. Keep it short; never turn a quick task into a lesson they didn't ask for.")
     gaps = missing()
     if gaps:
         use.append(
