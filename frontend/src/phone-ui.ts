@@ -99,10 +99,67 @@ async function phoneScreen(on: boolean) {
   renderPhoneSettings();
 }
 
+// ------------------------------------------------------------------ same Wi-Fi: why the link won't open, and the fix (phone_net.py)
+
+interface PhoneWifi { ready: boolean; items: PhoneAwayItem[]; tips: string[] }
+let phoneWifi: PhoneWifi | null = null;
+let phoneWifiBusy = false;
+
+async function phoneWifiCheck(fix = false) {
+  phoneWifiBusy = true;
+  renderPhoneSettings();
+  try {
+    if (fix) {
+      const r = await phoneApi<{ done: string[]; failed: string[]; check: PhoneWifi }>("/wifi/fix", {});
+      phoneWifi = r.check;
+      phoneNote = r.failed.length ? { ok: false, text: r.failed.join(" ") } : { ok: true, text: r.done.join(" ") || "Nothing to fix." };
+    } else {
+      phoneWifi = await phoneApi<PhoneWifi>("/wifi");
+    }
+  } catch (e) {
+    phoneNote = { ok: false, text: (e as Error).message };
+  }
+  phoneWifiBusy = false;
+  renderPhoneSettings();
+}
+
+function phoneWifiCard(): HTMLElement {
+  const card = phoneEl("div", "phoneWifi" + (phoneWifi && !phoneWifi.ready ? " bad" : ""));
+  card.id = "phoneWifi";
+  const head = phoneEl("div", "phoneWifiHead");
+  head.appendChild(phoneEl("b", "", phoneWifi ? (phoneWifi.ready ? "Your phone can reach this PC on the Wi-Fi" : "Your phone can't reach this PC yet") : "Phone link won't open?"));
+  head.appendChild(phoneBtn(phoneWifiBusy ? "Checking…" : "Check", "ghost small", () => phoneWifiCheck(false), phoneWifiBusy));
+  card.appendChild(head);
+  if (phoneWifi) {
+    const list = phoneEl("ul", "phoneChecks");
+    for (const it of phoneWifi.items) {
+      const li = phoneEl("li", it.ok ? "ok" : "bad");
+      li.dataset.key = it.key;
+      li.appendChild(phoneEl("span", "phoneCheckMark", it.ok ? "✓" : "✕"));
+      const t = phoneEl("div", "");
+      t.appendChild(phoneEl("div", "", it.label));
+      if (!it.ok) t.appendChild(phoneEl("div", "hint", it.fix));
+      li.appendChild(t);
+      list.appendChild(li);
+    }
+    card.appendChild(list);
+    if (phoneWifi.items.some((i) => !i.ok && i.auto)) {
+      card.appendChild(phoneBtn(phoneWifiBusy ? "Fixing… (say Yes to the Windows prompt)" : "Fix it", "btn wide", () => phoneWifiCheck(true), phoneWifiBusy));
+    }
+    const tips = phoneEl("ul", "phoneTips");
+    for (const t of phoneWifi.tips || []) tips.appendChild(phoneEl("li", "hint", t));
+    card.appendChild(tips);
+  } else {
+    card.appendChild(phoneEl("p", "hint", "If scanning the code or opening the link just spins on the phone, check here: Windows Firewall is the usual cause, and it's a one-click fix."));
+  }
+  return card;
+}
+
 async function phoneStartPairing(base = "") {
   phoneBusy = true;
   phoneNote = null;
   renderPhoneSettings();
+  if (!phoneWifi && !phoneWifiBusy) void phoneWifiCheck(false); // most "the link won't open" cases show up here
   try {
     phonePairing = await phoneApi<PhonePair>("/pair", { base });
     clearInterval(phonePoll);
@@ -426,6 +483,7 @@ function renderPhoneSettings() {
       } else {
         nodes.push(phoneBtn(st.devices.length ? "Pair another phone" : "Pair a phone", "btn wide", () => phoneStartPairing(), phoneBusy));
       }
+      nodes.push(phoneWifiCard());
 
       // paired phones
       if (st.devices.length) {

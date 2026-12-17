@@ -1687,6 +1687,7 @@ function renderPhone() {
     else
         banner.hidden = true;
 }
+let officeOpenSys = "";
 const O = {
     view: {}, loadedAt: 0, diaryWhen: "", diaryText: "", away: null, fixing: false, editing: new Set(), pcAlerts: store.get("pcalerts") !== "0",
 };
@@ -2045,6 +2046,33 @@ function renderHome() {
             r.append(h("span", "", `Payroll · ${of.payroll.month}`), h("span", "hint", `${of.payroll.people} people · net ${of.payroll.net} · ${of.payroll.closed ? "closed" : "draft"}`));
             r.append(button("Open", "ghost small", () => askPC(`Show me payroll ${of.payroll.id} and anything that needs checking.`)));
             body.append(r);
+        }
+        box.append(card);
+    }
+    // Start office work: the same systems as the PC's Office & Automation page (automations.py), one tap each.
+    const systems = v.systems || [];
+    if (systems.length) {
+        const { card, body } = homeCard("Start office work", "⚡");
+        card.classList.add("systems");
+        for (const s of systems) {
+            const row = h("div", "sysRow" + (s.state === "setup" ? " setup" : ""));
+            row.dataset.sys = s.id;
+            const head = h("button", "sysHead");
+            head.type = "button";
+            head.setAttribute("aria-expanded", String(officeOpenSys === s.id));
+            const txt = h("span", "sysText");
+            txt.append(h("b", "", s.title), h("span", "hint", s.status));
+            head.append(txt, h("span", "sysPill " + (s.state === "setup" ? "warn" : s.state === "off" ? "off" : "ok"), s.state === "setup" ? "Set up" : s.state === "off" ? "Off" : s.state === "on" ? "On" : "Ready"));
+            head.addEventListener("click", () => { officeOpenSys = officeOpenSys === s.id ? "" : s.id; renderHome(); });
+            row.append(head);
+            if (officeOpenSys === s.id) {
+                const acts = h("div", "sysActs");
+                if (s.setup && s.setup_say)
+                    acts.append(button("Set it up", "ghost small", () => askPC(s.setup_say)));
+                s.starts.forEach((st, i) => acts.append(button(st.label, i === 0 ? "btn small" : "ghost small", () => askPC(st.say))));
+                row.append(acts);
+            }
+            body.append(row);
         }
         box.append(card);
     }

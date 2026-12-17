@@ -61,20 +61,27 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   check("it opens the AI Accounts page", !!sheet && !sheet.hidden);
   check("opening it asks for a fresh status", sent("ai_accounts_refresh").length >= 1);
   check("with no accounts it explains what to do", /No accounts yet/.test(sheet.textContent) && /ask Claude to review this/.test(sheet.textContent));
+  check("the page has Accounts, Connect and Who handles what tabs", [...sheet.querySelectorAll(".zp-tabs [data-tab]")].map((b) => b.dataset.tab).join() === "accounts,connect,rules");
+  check("it says there are no API keys", /No API keys/.test(sheet.textContent));
   check("it is honest about the sites' terms", /don't allow automated use/.test(sheet.textContent) && /never automatic/.test(sheet.textContent));
 
   // ---- adding
-  click(sheet.querySelector('[data-act="add"]'));
+  click(sheet.querySelector('.zp-empty [data-act="add"]'));
   await wait(10);
-  const form = sheet.querySelector("form[data-form=add]");
-  check("+ Add account shows the form with every service", !!form && form.querySelectorAll("select[name=service] option").length === 4);
-  const sel = form.querySelector("select[name=service]");
-  sel.value = "custom"; sel.dispatchEvent(new w.Event("change", { bubbles: true }));
-  check("an address box appears for any other chat site", !form.querySelector(".acct-url").hidden);
-  sel.value = "claude"; sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+  check("Connect your first AI opens the Connect tab with a tile per service", sheet.querySelectorAll(".acct-tile").length === 4
+    && sheet.querySelector('.zp-tabs [data-tab="connect"]').classList.contains("on"));
+  click(sheet.querySelector('.acct-tile[data-service="custom"]'));
+  await wait(5);
+  let form = sheet.querySelector("form[data-form=add]");
+  check("an address box appears for any other chat site", !!form && !form.querySelector(".acct-url").hidden);
+  click(sheet.querySelector('.acct-tile[data-service="claude"]'));
+  await wait(5);
+  form = sheet.querySelector("form[data-form=add]");
+  check("picking a service shows a short form and the sign-in steps", form.querySelector(".acct-url").hidden && /Connect Claude/.test(form.textContent) && /never sees your password/.test(form.textContent));
   form.querySelector("input[name=label]").value = "Work Claude";
   form.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
-  check("Add sends the service and name", sent("ai_account_add").some((m) => m.args.service === "claude" && m.args.label === "Work Claude" && m.args.cap === 40));
+  check("Connect sends the service and name", sent("ai_account_add").some((m) => m.args.service === "claude" && m.args.label === "Work Claude" && m.args.cap === 40));
+  check("after connecting it goes back to the accounts", sheet.querySelector('.zp-tabs [data-tab="accounts"]').classList.contains("on"));
 
   // ---- the board
   push({ type: "ai_accounts", kinds, services, accounts: [
@@ -86,13 +93,15 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   await wait(10);
   const cards = sheet.querySelectorAll(".acct-card");
   check("every account gets a card", cards.length === 4);
-  check("the summary counts who is working and who needs you", /4<\/b> accounts/.test(sheet.innerHTML) && /1<\/b> working/.test(sheet.innerHTML) && /need you/.test(sheet.textContent));
+  const stat = (label) => [...sheet.querySelectorAll(".zp-stat")].find((t) => t.querySelector("span").textContent === label)?.querySelector("b").textContent;
+  check("the summary counts who is working and who needs you", stat("accounts") === "4" && stat("working") === "1" && stat("need you") === "1" && stat("at their limit") === "1");
+  check("accounts are grouped by service", [...sheet.querySelectorAll(".acct-group > h3")].map((h) => h.textContent.replace(/\s+/g, " ").trim()).join("|") === "GPTChatGPT 1 account|CClaude 2 accounts|GGemini 1 account");
   const gpt = sheet.querySelector('[data-acct="a3"]');
   check("a working account says what it is doing now", /Working/.test(gpt.textContent) && /Write tests for the parser/.test(gpt.textContent) && /12s/.test(gpt.textContent));
   check("a limited account says so", /Limit reached/.test(sheet.querySelector('[data-acct="a2"]').textContent));
   check("a human check is shown as needing you", /Needs you/.test(sheet.querySelector('[data-acct="a4"]').textContent));
   check("today's questions show against the cap", /3\/40 today/.test(cards[0].textContent));
-  check("the rule shows on the account that handles it", /Handles: writing/.test(cards[0].textContent));
+  check("the rule shows on the account that handles it", /Handles: writing/.test(sheet.querySelector('[data-acct="a1"]').textContent));
   check("Make default appears only where there are two of a service", !!sheet.querySelector('[data-acct="a2"] [data-act="default"]') && !sheet.querySelector('[data-acct="a3"] [data-act="default"]'));
 
   // ---- asking from a card
@@ -118,10 +127,14 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   // ---- switching, rules, removing
   click(sheet.querySelector('[data-act="open"][data-id="a3"]'));
   check("Open brings that account up (the instant switch)", sent("ai_account_open").some((m) => m.args.id === "a3"));
+  click(sheet.querySelector('.zp-tabs [data-tab="rules"]'));
+  await wait(5);
   const rule = sheet.querySelector('select[data-rule="code"]');
   check("there is a rule for each kind of work", sheet.querySelectorAll("select[data-rule]").length === kinds.length);
   rule.value = "a3"; rule.dispatchEvent(new w.Event("change", { bubbles: true }));
   check("choosing who handles code sends the rule", sent("ai_account_rule").some((m) => m.args.kind === "code" && m.args.id === "a3"));
+  click(sheet.querySelector('.zp-tabs [data-tab="accounts"]'));
+  await wait(5);
   click(sheet.querySelector('[data-act="ask-remove"][data-id="a3"]'));
   await wait(5);
   check("Remove asks again before signing the account out", sent("ai_account_remove").length === 0 && !!sheet.querySelector('[data-act="remove"][data-id="a3"]'));

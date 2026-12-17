@@ -189,7 +189,7 @@ def env_result(**env):
 
 def test_defaults_stay_english_with_a_warmer_voice():
     lang, model, voice_name, _ = env_result(JARVIS_LANGUAGE="", JARVIS_USER_NAME="", JARVIS_USER_TITLE="")
-    assert (lang, model, voice_name) == ("en", "base.en", "en-US-AndrewNeural")
+    assert (lang, model, voice_name) == ("en", "distil-small.en", "en-US-AndrewNeural")  # base.en misheard a lot (PC, 2026-12-16)
 
 
 def test_the_address_is_never_empty_because_other_code_builds_sentences_with_it():

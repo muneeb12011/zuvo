@@ -451,7 +451,8 @@ class Agent:
                 }
             )
         known = set(toolsets.available_groups(self.tools, self.allow_gui))
-        self.enabled_groups |= toolsets.keyword_groups(text, known) | (attached_groups & known)
+        self.enabled_groups |= (toolsets.keyword_groups(text, known) | (attached_groups & known)
+                                | toolsets.named_tool_groups(text, self.tools, self.allow_gui))
         if self.persist:
             memory.add_turn("user", text + attached_label)
         # Rank long-term memories for this request off the event loop (a local embedding call can take a moment);

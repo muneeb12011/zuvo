@@ -97,6 +97,22 @@ const sentOf = (pred) => sockets[0].sent.filter(pred);
   check("one tap approves it on the PC", sentOf((m) => m.name === "proof_decide" && m.args.id === "pf1" && m.args.approved === true).length === 1);
   check("and the card goes away", !d.querySelector('#approvals [data-proof="pf1"]'));
 
+  // Home: "Start office work", the same systems as the PC's Office & Automation page, one tap each.
+  click(d.querySelector('#tabs button[data-tab="home"]'));
+  await wait(5);
+  sock.emit({ type: "office", op: "overview", pc: { name: "PC", zuvo_since: 0, zuvo_since_text: "", boot: 0, battery: null, plugged: null },
+    systems: [{ id: "invoices", title: "Invoices & quotations", group: "Money", state: "setup", status: "Needs your business details",
+      setup: "Add your company name first.", setup_say: "Set up my business profile.", starts: [{ label: "New invoice", say: "Make an invoice with make_sales_document." }] },
+      { id: "sheets", title: "Excel & Google Sheets", group: "Documents & sheets", state: "ready", status: "Ready", setup: "", setup_say: "",
+        starts: [{ label: "Put a file in Google Sheets", say: "Put a table into a new Google Sheet with open_in_google_sheets." }] }] });
+  await wait(5);
+  const sysRows = d.querySelectorAll("#homeCards .sysRow");
+  check("Home lists the office systems with their state", sysRows.length === 2 && /Set up/.test(sysRows[0].textContent) && /Ready/.test(sysRows[1].textContent));
+  click(d.querySelector('#homeCards .sysRow[data-sys="sheets"] .sysHead'));
+  await wait(5);
+  click([...d.querySelectorAll('#homeCards .sysRow[data-sys="sheets"] button')].find((b) => /Put a file in Google Sheets/.test(b.textContent)));
+  check("a start sends the exact instruction to the PC", sentOf((m) => m.type === "chat" && /open_in_google_sheets/.test(m.text)).length === 1);
+
   const teams = d.body.textContent;
   check("team card names the AI providers and the checker", /AI team: anthropic, gemini/.test(teams) && /checked by gemini/.test(teams) && /Prices · gemini/.test(teams));
   // Alerts card (Intelligence)

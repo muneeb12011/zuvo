@@ -231,6 +231,9 @@ HUD_ACTIONS = Literal[
     "trace_alerts_ack",
     # Office & sales (office-ui.ts, main._office_action).
     "office_get",
+    "automations_get",
+    "autopilot_set",
+    "autopilot_run_now",
     "office_save_business",
     "office_places_key",
     "office_app_delete",

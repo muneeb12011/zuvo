@@ -445,8 +445,10 @@ class GeminiProvider:
             order.remove(good)
             order.insert(0, good)
         usable = [m for m in order if m not in self._dead and self._benched.get(m, 0) <= now]
-        if not _fast_call():
-            # A normal or hard step never starts on a light model while a full one can answer. Before, the "last
+        if not _fast_call() or not picked_model(self.name):
+            # A normal or hard step never starts on a light model while a full one can answer. Nor does a routine step
+            # whose chosen fast model this key can't use (PC, 2026-12-16: "can't use gemini-2.5-flash-lite", and every
+            # step then ran on the last light model that had answered). Before, the "last
             # good" model stuck forever: once a quota ran out and a flash-lite answered, every later step (screen
             # work too) used flash-lite, even the next day when the full model's quota was back (PC, 2026-12-15).
             usable = [m for m in usable if not _is_light(m)] + [m for m in usable if _is_light(m)]

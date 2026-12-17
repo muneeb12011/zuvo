@@ -789,3 +789,17 @@ input:focus, textarea:focus, select:focus { border-color: rgba(212, 255, 63, 0.5
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Start office work (Home): the PC's Office & Automation systems, one tap each */
+.systems .hbody { display: flex; flex-direction: column; gap: 6px; }
+.sysRow { border: 1px solid var(--border); border-radius: 12px; background: rgba(255, 255, 255, 0.025); overflow: hidden; }
+.sysRow.setup { border-color: rgba(255, 154, 60, 0.45); }
+.sysHead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 12px; text-align: left; background: none; border: 0; }
+.sysText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sysText b { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sysText .hint { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sysPill { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--border-2); }
+.sysPill.ok { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.sysPill.warn { color: #ff9a3c; border-color: #ff9a3c; background: rgba(255, 154, 60, 0.13); }
+.sysPill.off { color: var(--text-3, #74786f); }
+.sysActs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }

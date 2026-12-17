@@ -140,7 +140,10 @@ async def ping(brain: Any, timeout: float = 60.0) -> tuple[bool, str, float]:
 async def run_task(
     task: Task, brain: Any, make_agent: Callable[..., Any] | None = None, keep: bool = False, learn: bool = False
 ) -> Outcome:
+    from app import config
     from app.agent import Agent  # imported late so the scorer can be tested without the whole app
+
+    lang_before = None
 
     make_agent = make_agent or Agent
     tmp = tempfile.TemporaryDirectory(prefix="jarvis-eval-", ignore_cleanup_errors=True)
@@ -164,6 +167,11 @@ async def run_task(
                 agent.resolve_confirm(event["id"], ok)
 
         agent = make_agent(emit, brain=brain, persist=False, allow_gui=False)
+        # An Urdu task is a user who picked Urdu: the language lock (languages.py) then holds replies to Urdu, and
+        # an English answer is sent back once for the same reply in Urdu.
+        if task.reply_in_urdu:
+            lang_before = config.LANGUAGE
+            config.LANGUAGE = "ur"
         agent.learn = learn  # the benchmark lets repeated tasks compile into scripts, to measure the speed-up
         t0 = time.perf_counter()
         try:
@@ -196,6 +204,8 @@ async def run_task(
         score(task, root, outcome)
         return outcome
     finally:
+        if lang_before is not None:
+            config.LANGUAGE = lang_before
         if keep:
             print(f"  kept: {root}")
         else:

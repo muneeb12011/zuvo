@@ -143,6 +143,26 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - Talk mode: sync_config passes field, level, experience, purpose and "not a programmer" into USER_ROLE and
     USER_ABOUT, and talk.py no longer cuts USER_ABOUT at 300 characters.
   - Tests: test_direction (+2), test_user_profile (+3). Backend 2,079 pass.
+- 2026-12-17: patch 7 (not yet shipped). Thinking, listening, office work, two clean pages, phone link:
+  - Brain: a routine step whose fast model isn't available now uses a full model (was: everything on flash-lite).
+    A rejected API key is skipped for speech too (voice.groq_usable), and the HUD shows a red "key rejected" bar with
+    Fix it (brains.ts) until the key works. English local speech uses distil-small.en (base.en misheard a lot).
+  - Office: open_in_google_sheets (tools/sheets_tools.py) puts any table into a new Google Sheet in one paste (was 18
+    clicks through File > Import). Typing into Sheets/Excel/Word/Notepad is no longer reported as "NOT sent". A request
+    that names a tool loads that tool's group (toolsets.named_tool_groups).
+  - Office & Automation page (automations.py + automations-ui.ts): 10 systems grouped by area, status, what's missing,
+    one-click starts naming the exact tool; Autopilot switches and log; saved jobs and batches. Header button.
+  - AI Accounts page redesigned: Accounts (grouped by service, stat tiles) / Connect an AI (service tiles + short form
+    + sign-in steps) / Who handles what. Both pages share the zp-* styles.
+  - Phone link: phone_net.py finds why a phone on the same Wi-Fi can't open the link (Windows Firewall block rule for
+    Zuvo's python.exe from a missed "allow access?" prompt, no allow rule, Public network) and fixes it with one UAC
+    prompt (allow rule for the phone ports, local subnet + Tailscale only). Settings > Phone shows it; pairing runs it.
+  - Phone app (mobile/src/app.ts -> backend/app/mobile_web): Home has "Start office work" with the same systems.
+  - Wiring checks (tests/test_wiring.py): profile -> system prompt and Talk, language lock -> prompt, every Office page
+    start names real tools whose groups load, Sheets and AI Accounts tools routed, rejected key shared by speech.
+  - evals/runner.py: Urdu tasks run in Urdu mode (the language lock answers English mode in English).
+  - Tests: test_office_page.py (13), test_wiring.py (7), +3 brain; HUD automations.test.js (new), accounts, phone,
+    phoneapp updated. Backend 2,132 pass; all 23 HUD suites pass.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

@@ -184,8 +184,8 @@ CONFIRM_TIMEOUT_SECONDS = _get_int("JARVIS_CONFIRM_TIMEOUT", 60)
 #      "gemini" (sends audio to Gemini), or "auto" (whisper if installed).
 STT_ENGINE = _get("JARVIS_STT", "auto").lower()
 WHISPER_MODEL = _get(
-    "JARVIS_WHISPER_MODEL", "base.en" if LANGUAGE == "en" else "small"
-)  # tiny.en uses about half the memory, base.en hears better
+    "JARVIS_WHISPER_MODEL", "distil-small.en" if LANGUAGE == "en" else "small"
+)  # distil-small.en (2026-12-16): about small.en's accuracy at close to base.en's speed; base.en misheard a lot
 # The speech model takes a few hundred MB while loaded. After this many idle minutes it is released, and it comes
 # back the moment you start talking. 0 keeps it loaded for good.
 WHISPER_UNLOAD_MIN = max(0, _get_int("JARVIS_WHISPER_UNLOAD_MIN", 15))

@@ -1324,8 +1324,15 @@ def _watch_rejected_keys(loop: asyncio.AbstractEventLoop) -> None:
 
     def alert(label: str, text: str) -> None:
         payload = {"type": "notice", "level": "error", "text": text}
+
+        async def tell() -> None:
+            await hub.broadcast(payload)
+            if agent is not None:  # the HUD's red "key rejected" bar and the Brain rows follow at once (brains.ts)
+                await hub.broadcast({"type": "brain", "provider": agent.brain.last_provider,
+                                     "status": agent.brain.status()})
+
         try:
-            loop.call_soon_threadsafe(lambda: tasks.spawn(hub.broadcast(payload), name="key alert"))
+            loop.call_soon_threadsafe(lambda: tasks.spawn(tell(), name="key alert"))
         except RuntimeError:  # the loop is closing
             pass
 
@@ -1724,6 +1731,22 @@ async def _proof_action(ws, name: str, args: dict) -> None:
         await hub.broadcast({"type": "notice", "level": "warn" if p.get("status") == "failed" else "info", "text": text})
 
 
+async def _automations_action(ws: WebSocket, name: str, args: dict) -> None:
+    """The Office & Automation page (automations-ui.ts, automations.py)."""
+    from . import automations
+
+    if name != "automations_get" and hasattr(ws, "device_id"):
+        raise PermissionError("Change the autopilot at the PC.")
+    if name == "autopilot_set":
+        raw = args.get("changes")
+        await asyncio.to_thread(automations.set_autopilot, raw if isinstance(raw, dict) else {})
+    elif name == "autopilot_run_now":
+        done = await asyncio.to_thread(automations.run_now)
+        await hub.send(ws, {"type": "notice", "level": "info",
+                            "text": "; ".join(done)[:400] if done else "Autopilot checked: nothing new to do."})
+    await hub.send(ws, await asyncio.to_thread(automations.payload))
+
+
 async def _office_action(ws: WebSocket, name: str, args: dict) -> None:
     """Settings > Office & sales buttons (office-ui.ts)."""
     from .office import business
@@ -1913,6 +1936,8 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             voice.warm()
             if agent is not None:
                 talk.prewarm(agent.brain)  # open the connection to the talk model while they are still speaking
+        elif name in ("automations_get", "autopilot_set", "autopilot_run_now"):
+            await _automations_action(ws, name, args)
         elif name in ("office_get", "office_save_business", "office_places_key", "office_app_delete",
                       "office_playbook_delete", "office_playbook_run"):
             await _office_action(ws, name, args)

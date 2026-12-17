@@ -328,10 +328,17 @@ def _today() -> dict:
     return {"text": "\n".join(lines[:14]), "empty": not lines or "Nothing recorded" in t}
 
 
+def _systems() -> list[dict]:
+    from . import automations
+
+    keep = ("id", "title", "group", "state", "status", "setup", "setup_say", "starts")
+    return [{k: s[k] for k in keep} for s in automations.systems()]
+
+
 def overview() -> dict:
     out: dict = {"pc": pc_status()}
     for key, fn in (("today", _today), ("money", _money), ("drafts", _drafts), ("autopilot", _autopilot),
-                    ("unfinished", _unfinished), ("office", _office_runs)):
+                    ("unfinished", _unfinished), ("office", _office_runs), ("systems", _systems)):
         try:
             out[key] = fn()
         except Exception:

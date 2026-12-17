@@ -53,6 +53,7 @@ interface BrainStatus {
   model: string;
   configured: boolean;
   benched_for: number;
+  key_rejected?: boolean;
 }
 
 interface BrainNote {
@@ -119,6 +120,7 @@ function brainTag(row: BrainRow): string {
 
 function brainStatusOf(row: BrainRow, enabled: boolean): { cls: string; text: string } {
   const st = brainUi.status.find((s) => s.name === row.id);
+  if (st?.key_rejected) return { cls: "bad", text: "key rejected: paste a new one" };
   if (enabled && row.id === brainLiveName()) return { cls: "live", text: "answering now" };
   if (enabled && st && st.benched_for > 0) return { cls: "warn", text: `resting ${brainDuration(st.benched_for)}` };
   if (!row.needs_key) return { cls: "good", text: "no key needed" };
@@ -353,9 +355,31 @@ function brainRender() {
 }
 
 /** Called by the renderer with the backend's provider list (on connect, and after every save). */
+/** A red bar across the HUD while any provider's key is rejected: Zuvo is on a slower, weaker backup until it's
+ * fixed (PC, 2026-12-16: an invalid Groq key went unnoticed for days). It goes away by itself once the key works. */
+function brainKeyBar(status: BrainStatus[]) {
+  const bad = status.filter((s) => s.key_rejected).map((s) => s.label || s.name);
+  let bar = document.getElementById("keyBar");
+  if (!bad.length) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "keyBar";
+    bar.setAttribute("role", "alert");
+    bar.innerHTML = `<span class="keyBarText"></span><button type="button">Fix it</button>`;
+    bar.querySelector("button")!.addEventListener("click", () => {
+      openSettings();
+      document.getElementById("brainGroup")?.scrollIntoView?.({ block: "start" });
+    });
+    document.body.appendChild(bar);
+  }
+  const who = bad.join(" and ");
+  bar.querySelector(".keyBarText")!.textContent =
+    `${who} rejected ${bad.length > 1 ? "their" : "its"} API key, so I'm thinking and listening with a slower backup. Paste a new key in Settings, Brain.`;
+}
+
 function renderBrainSetup(setup: BrainSetup, status?: BrainStatus[]) {
   brainUi.setup = setup;
-  if (status) brainUi.status = status;
+  if (status) { brainUi.status = status; brainKeyBar(status); }
   brainUi.order = [...setup.order];
   brainRender();
   brainRenderLive();
@@ -364,6 +388,7 @@ function renderBrainSetup(setup: BrainSetup, status?: BrainStatus[]) {
 /** Called by the renderer when the brain that answered, or a provider's cooldown, changes. */
 function renderBrainLive(status: BrainStatus[]) {
   brainUi.status = status;
+  brainKeyBar(status);
   brainRenderLive();
   // Only the status lights change; don't rebuild rows while someone is typing a key.
   document.querySelectorAll<HTMLLIElement>("#brainList li.brain").forEach((li) => {

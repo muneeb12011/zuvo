@@ -135,13 +135,23 @@ def test_light_models_still_answer_when_every_full_one_is_out_of_quota():
 
 def test_fast_steps_may_start_light_and_never_change_the_sticky_model(monkeypatch):
     g = _gemini(ORDER, good="gemini-3.1-flash-lite-preview")
-    token = providers.MODEL_PICK.set({"tier": "fast", "models": {}})
+    token = providers.MODEL_PICK.set({"tier": "fast", "models": {"gemini": "gemini-3.1-flash-lite-preview"}})
     try:
-        assert g._usable()[0] == "gemini-3.1-flash-lite-preview"  # a routine step may use the light one
+        assert g._usable()[0] == "gemini-3.1-flash-lite-preview"  # a routine step may use the light one it picked
         assert providers._fast_call()
     finally:
         providers.MODEL_PICK.reset(token)
     assert not providers._fast_call()
+
+
+def test_a_routine_step_whose_fast_model_isnt_available_uses_a_full_one():
+    """PC, 2026-12-16: "gemini can't use gemini-2.5-flash-lite", and every routine step then ran on the last light model."""
+    g = _gemini(ORDER, good="gemini-3.1-flash-lite-preview")
+    token = providers.MODEL_PICK.set({"tier": "fast", "models": {}})
+    try:
+        assert g._usable()[0] == "gemini-2.5-flash"
+    finally:
+        providers.MODEL_PICK.reset(token)
 
 
 def test_a_hard_step_on_a_light_model_tells_the_user_once():
@@ -253,3 +263,20 @@ def test_a_fenced_tool_error_still_counts_as_an_error():
     assert guard.is_error(fenced) and guard.is_error("ERROR: plain") and not guard.is_error(guard.fence("x", "Clicked."))
     history = [{"role": "assistant", "text": "", "tool_calls": [1]}, {"role": "tool", "name": "click_element", "content": fenced}]
     assert router.StepPolicy("tick the quiz").tier(2, history) == ("strong", "recovering from a failed step")
+
+
+def test_speech_skips_a_rejected_groq_key(monkeypatch):
+    from app import voice
+
+    monkeypatch.setattr(config, "GROQ_API_KEY", "gsk_bad", raising=False)
+    assert voice.groq_usable() and voice.fast_stt_name() in ("groq", "local")
+    providers.mark_key_rejected(voice._groq_key())
+    assert not voice.groq_usable() and voice.fast_stt_name() == "local"
+    monkeypatch.setattr(config, "GROQ_API_KEY", "gsk_new", raising=False)
+    assert voice.groq_usable()  # a new key is tried again
+
+
+def test_the_rejected_key_alert_updates_the_hud_status():
+    b = _brain(KeyProvider("groq", "gsk_bad", status=401), KeyProvider("gemini", "AIza"))
+    b.complete("s", [], [])
+    assert [s["key_rejected"] for s in b.status()] == [True, False]

@@ -1964,6 +1964,25 @@ async def admin_tailscale(x_jarvis_token: str | None = Header(default=None)) -> 
     return {"ok": ok, "message": message, "status": await asyncio.to_thread(status)}
 
 
+@admin_router.get("/wifi")
+async def admin_wifi(x_jarvis_token: str | None = Header(default=None)) -> dict:
+    """Settings > Phone: can a phone on the same Wi-Fi get in (listening, firewall, network type)? (phone_net.py)"""
+    _admin(x_jarvis_token)
+    from . import phone_net
+
+    return await asyncio.to_thread(phone_net.check)
+
+
+@admin_router.post("/wifi/fix")
+async def admin_wifi_fix(x_jarvis_token: str | None = Header(default=None)) -> dict:
+    _admin(x_jarvis_token)
+    from . import phone_net
+
+    if config.MOBILE_BIND != "local" and not GATEWAY.running:
+        await GATEWAY.start()
+    return await asyncio.to_thread(phone_net.fix)
+
+
 @admin_router.get("/away")
 async def admin_away(x_jarvis_token: str | None = Header(default=None)) -> dict:
     """Settings > Phone: what's ready for using the phone from anywhere (PHONE-AWAY.md)."""

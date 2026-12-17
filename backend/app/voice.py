@@ -3,7 +3,7 @@ Voice I/O.
 
 Speech-to-text:
   - faster-whisper running locally (pip install -r requirements-voice.txt).
-    Private, works offline, ~0.5-1.5s per sentence on a normal CPU with base.en.
+    Private, works offline, ~0.7-1.8s per sentence on a normal CPU with distil-small.en (English).
   - Gemini audio transcription as a fallback when whisper isn't installed.
   Chromium's webkitSpeechRecognition (what v2 used) does NOT work inside
   Electron - it needs Google API keys only Chrome ships with - which is why
@@ -179,7 +179,7 @@ def transcribe(wav_bytes: bytes) -> str:
             globals()["_last_used"] = time.time()  # busy time counts as use, so it isn't released mid-conversation
     elif config.GEMINI_API_KEY:
         text = _gemini_transcribe(wav_bytes)
-    elif getattr(config, "GROQ_API_KEY", ""):
+    elif groq_usable():
         text = _groq_transcribe(wav_bytes)
     else:
         raise RuntimeError("No speech-to-text engine: install requirements-voice.txt or set GEMINI_API_KEY.")
@@ -225,9 +225,30 @@ def retry_after_seconds(headers, body: str) -> float:
     return min(3600.0, max(30.0, wait)) if wait else 120.0
 
 
+def _groq_key():
+    """The Groq key as the providers' rejected-key memory sees it (providers.key_rejected)."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(name="groq", label="Groq", api_key=getattr(config, "GROQ_API_KEY", "") or "")
+
+
+def groq_usable() -> bool:
+    """A Groq key is set and Groq hasn't rejected it. A rejected key isn't tried for speech either until it changes
+    (PC, 2026-12-16: every clip waited for a 401 first, then fell back to the small offline model)."""
+    key = _groq_key()
+    if not key.api_key:
+        return False
+    try:
+        from .providers import key_rejected
+
+        return not key_rejected(key)
+    except Exception:
+        return True
+
+
 def fast_stt_name() -> str:
     mode = (config._get("JARVIS_TALK_STT", "auto") or "auto").strip().lower()
-    if mode in ("auto", "groq") and getattr(config, "GROQ_API_KEY", "") and time.time() - _groq_failed_at > _groq_pause:
+    if mode in ("auto", "groq") and groq_usable() and time.time() - _groq_failed_at > _groq_pause:
         return "groq"
     return "local"
 
@@ -247,6 +268,13 @@ def _groq_call(wav_bytes: bytes, language: str | None, model: str) -> dict:
     )
     if resp.status_code == 429:
         raise SttRateLimited(f"Groq STT error 429: {resp.text[:160]}", retry_after_seconds(resp.headers, resp.text))
+    if resp.status_code == 401:
+        try:
+            from .providers import mark_key_rejected
+
+            mark_key_rejected(_groq_key(), resp.text[:200])
+        except Exception:
+            pass
     if not resp.ok:
         raise RuntimeError(f"Groq STT error {resp.status_code}: {resp.text[:160]}")
     return resp.json()
@@ -322,7 +350,7 @@ def set_language(lang: str) -> bool:
     except Exception as e:
         logger.warning("Couldn't clear the old reply-language preference: %s", e)
     if not config._get("JARVIS_WHISPER_MODEL", "").strip():
-        config.WHISPER_MODEL = "base.en" if lang == "en" else "small"
+        config.WHISPER_MODEL = "distil-small.en" if lang == "en" else "small"
     with _whisper_lock:
         _whisper_model = None
         _whisper_failed = False

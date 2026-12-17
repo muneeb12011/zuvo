@@ -41,12 +41,19 @@ async function fakeFetch(url, init = {}) {
     return json({ url: "http://192.168.1.20:8787/#pair=abc", base: "http://192.168.1.20:8787", choices: ["http://192.168.1.20:8787"], short: "482913",
                   expires: Date.now() / 1000 + 300, qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0,0h1v1h-1z"/></svg>', secure: false });
   }
+  if (p === "/wifi") return json(wifi);
+  if (p === "/wifi/fix") { wifi = wifiOk; return json({ done: ["Windows Firewall now lets your phone reach Zuvo on this network."], failed: [], check: wifiOk }); }
   if (p === "/pair/cancel") { state = { ...state, pairing: null }; return json({ ok: true }); }
   const rev = p.match(/^\/devices\/([^/]+)\/revoke$/);
   if (rev) { state = { ...state, devices: state.devices.filter((d) => d.id !== rev[1]) }; return json({ ok: true }); }
   if (/\/test$/.test(p)) return json({ ok: true });
   return json({ detail: "nope" }, 404);
 }
+
+const wifiItems = (ok) => [{ key: "listening", ok: true, label: "Phone link switched on and listening", fix: "", auto: false },
+  { key: "firewall", ok, label: "Windows Firewall lets your phone in", fix: "Windows Firewall is BLOCKING Zuvo. Tap Fix and say Yes to the Windows prompt.", auto: true }];
+let wifi = { ready: false, items: wifiItems(false), tips: ["Your phone must be on the same Wi-Fi as this PC, not mobile data or a guest network."] };
+const wifiOk = { ready: true, items: wifiItems(true), tips: [] };
 
 const dom = new JSDOM(fs.readFileSync(path.join(DIST, "index.html"), "utf8"), {
   runScripts: "dangerously", resources: "usable", url: "file://" + DIST.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "/$1:") + "/index.html",
@@ -101,6 +108,14 @@ const settle = () => wait(30);
   check("QR code shown", !!body().querySelector(".phoneQr svg"));
   check("short code shown", body().querySelector(".phoneShort")?.textContent === "482913");
   check("explains the Wi-Fi limits", /voice and notifications need the secure address/.test(body().textContent));
+  check("pairing also checks the phone can get in", calls.some((c) => c.path === "/api/mobile/wifi"));
+  const wcard = () => d.getElementById("phoneWifi");
+  check("a firewall block is shown, with a Fix button", /can't reach this PC yet/.test(wcard().textContent) && /BLOCKING/.test(wcard().textContent)
+    && !!wcard().querySelector('li[data-key="firewall"].bad') && /guest network/.test(wcard().textContent));
+  click([...wcard().querySelectorAll("button")].find((b) => /Fix it/.test(b.textContent)));
+  await settle();
+  check("Fix asks the PC to fix it and shows the result", calls.some((c) => c.path === "/api/mobile/wifi/fix" && c.method === "POST")
+    && /can reach this PC/.test(wcard().textContent) && /Firewall now lets your phone/.test(body().textContent));
 
   // the phone pairs: the poll sees it
   state = { ...state, pairing: { paired: { id: "d1", name: "Pixel 9" } }, devices: [{ id: "d1", name: "Pixel 9", created: Date.now() / 1000, last_seen: Date.now() / 1000, last_ip: "192.168.1.50", push: true, online: true }] };

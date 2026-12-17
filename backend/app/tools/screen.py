@@ -582,9 +582,26 @@ def send_with_button(text: str, box=None) -> str:
     return f" [send-check: unknown] Enter didn't send it, so I pressed the '{pick.name}' button. Check the screen."
 
 
+_EDITOR_TITLE = re.compile(
+    r"google (sheets|docs|slides)|\b(excel|word|powerpoint|onenote|notepad\+*|wordpad|libreoffice|calc|writer)\b|"
+    r"visual studio code|\.(csv|xlsx?|docx?|txt|md)\b", re.I)
+
+
+def _in_editor() -> bool:
+    """Enter in a sheet or a document moves to the next cell or line: it never "sends", so the send-check doesn't
+    apply there (PC, 2026-12-04: notes typed into Google Sheets were reported as "NOT sent" and the turn failed)."""
+    try:
+        return bool(_EDITOR_TITLE.search(uia.foreground_title() or ""))
+    except Exception:
+        return False
+
+
 def send_check(text: str, before: str | None, wait: float = 0.6) -> str:
     """Hard evidence for "was it sent?": a chat box that held the text and is empty after Enter sent it; a box
-    that still holds it did not. Apps that don't expose the box's text give 'unknown' (never a guess)."""
+    that still holds it did not. Apps that don't expose the box's text give 'unknown' (never a guess). In a sheet
+    or document editor there is nothing to send: Enter just moved on."""
+    if _in_editor():
+        return " [typed into a sheet or document: Enter moved to the next cell or line]"
     if before is None:
         return " [send-check: unknown]"
     time.sleep(wait)

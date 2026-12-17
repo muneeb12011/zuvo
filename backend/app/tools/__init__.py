@@ -149,6 +149,7 @@ def load_all() -> dict[str, Tool]:
         profile_tools,
         proof_tools,
         sales_tools,
+        sheets_tools,
         smallbiz_tools,
         autopilot_tools,
         diary_tools,

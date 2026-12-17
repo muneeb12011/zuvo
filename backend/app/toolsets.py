@@ -166,7 +166,7 @@ GROUP_HELP = {
     "security": "security self-test, check the tamper-evident action log, lock Zuvo so nothing can change",
     "code": "understand and work on the user's own code projects: index a project folder, overview, map of a big repo and its areas, search the source, find where a function is defined and used, outline a file, read numbered lines, make exact edits (diff, approval, undo), open in VS Code, start a new project",
     "git": "git for the user's projects: status, diff, log, commit, make/switch/delete branches, pull and push (those always ask), init",
-    "data_entry": "data entry work: read rows from Excel/CSV/PDF/pasted text, check records (missing fields, bad emails/phones/dates/amounts, duplicates), add rows to a CSV or Excel file with read-back, fill an on-screen form field by field with read-back",
+    "data_entry": "data entry work: read rows from Excel/CSV/PDF/pasted text, check records (missing fields, bad emails/phones/dates/amounts, duplicates), add rows to a CSV or Excel file with read-back, fill an on-screen form field by field with read-back, put any table into a new Google Sheet in one paste",
     "files": "browse, read (incl. PDF/Word/Excel/PowerPoint), search inside documents, write, find, open, copy, move, rename, tidy and download files and folders",
     "windows": "list/focus/minimize/close windows and apps, brightness, lock/sleep/shutdown",
     "screen_extra": "scroll, drag, wait for UI, save a screenshot to disk",
@@ -204,7 +204,7 @@ _KEYWORDS: list[tuple[str, str]] = [
     (r"\b(security|secure|lock (yourself|zuvo|jarvis|down)|lockdown|action log|audit|hacked|stolen)\b", "security"),
     (
         r"\b(data ?entry|enter (the|these|this|them|all|each|every)|fill (in |out )?(the |this |these |a )?(form|forms|sheet|spreadsheet)|"
-        r"form filling|add (these|them|the rows?|rows?) to|rows?|records?|spreadsheet|excel|xlsx|csv|"
+        r"form filling|add (these|them|the rows?|rows?) to|rows?|records?|spreadsheet|excel|xlsx|csv|google ?sheets?|sheets?|"
         r"check (the|this|these|my) (data|sheet|list|records)|duplicates?|invoices?|typ(e|ing) (it|them|this) (in|into))\b",
         "data_entry",
     ),
@@ -336,6 +336,21 @@ def keyword_groups(text: str, known: set[str]) -> set[str]:
             if name and re.search(rf"\b{re.escape(name)}\b", low):  # whole words: "x" must not match "next"
                 hits.add(g)
     return hits & known
+
+
+def named_tool_groups(text: str, tools: dict[str, Tool], allow_gui: bool = True) -> set[str]:
+    """A request that names a tool ("...with open_in_google_sheets") gets that tool's group: the Office page's
+    one-click starts name the exact tool, and the first step should not be spent on enable_tools."""
+    names = set(re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", (text or "").lower()))
+    out = set()
+    for n in names:
+        t = tools.get(n)
+        if t is None or (not allow_gui and t.ui_thread):
+            continue
+        g = group_of(t)
+        if g != "core":
+            out.add(g)
+    return out
 
 
 def meta_spec(groups: dict[str, list[Tool]], enabled: set[str]) -> ToolSpec | None:
