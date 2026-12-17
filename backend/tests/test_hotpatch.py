@@ -343,3 +343,83 @@ def test_restart_backend_asks_for_a_normal_shutdown(env, monkeypatch):
         if t.name == "hotpatch-restart":
             t.join(2)
     assert exited == [3]  # and a hard exit if the normal one hangs
+
+
+# ------------------------------------------------------------------ macOS / Linux: an app folder that can't be written
+
+
+@pytest.fixture()
+def readonly(env, tmp_path, monkeypatch):
+    """An installed app that refuses writes (the Linux AppImage, a protected Zuvo.app)."""
+    key, root = env
+    (root / "backend" / "app" / "__init__.py").write_text("")
+    (root / "backend" / "evals").mkdir()
+    (root / "backend" / "evals" / "__init__.py").write_text("")
+    monkeypatch.setattr(hotpatch, "writable", lambda r=None: False)
+    site = tmp_path / "site-packages"
+    monkeypatch.setattr(hotpatch, "_site_packages", lambda: site)
+    return key, root, site
+
+
+def test_a_read_only_app_is_patched_in_a_copy_with_a_loader(readonly):
+    key, root, site = readonly
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n", "app/dist/renderer.js": "x"}))
+    out = hotpatch.boot(root)
+    assert out.startswith("applied patch 1 (to the copy") and "1 screen file" in out
+    live = hotpatch.overlay_root() / "backend"
+    assert (root / "backend/app/x.py").read_text() == "VALUE = 1\n"  # the app itself is untouched
+    assert (live / "app/x.py").read_text() == "VALUE = 2\n" and (live / "app/__init__.py").exists()
+    assert (live / "evals/__init__.py").exists() and (live / "READY").exists()
+    assert (site / "zuvo-overlay.pth").read_text() == "import zuvo_overlay\n" and (site / "zuvo_overlay.py").exists()
+    assert hotpatch.status()["copy"]
+    assert "patch 1" in hotpatch.mark_healthy()
+
+
+def test_the_loader_makes_import_app_load_the_copy(readonly, monkeypatch, tmp_path):
+    import importlib.util
+    import sys
+
+    key, root, site = readonly
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}))
+    hotpatch.boot(root)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(config.DATA_DIR))
+    spec = importlib.util.spec_from_file_location("zuvo_overlay_test", site / "zuvo_overlay.py")
+    mod = importlib.util.module_from_spec(spec)
+    before = list(sys.meta_path)
+    try:
+        spec.loader.exec_module(mod)
+        finder = sys.meta_path[0]
+        assert isinstance(finder, mod._Overlay)
+        got = finder.find_spec("app")
+        assert got.origin == str(hotpatch.overlay_root() / "backend" / "app" / "__init__.py")
+        assert got.submodule_search_locations == [str(hotpatch.overlay_root() / "backend" / "app")]
+        assert finder.find_spec("requests") is None
+    finally:
+        sys.meta_path[:] = before
+
+
+def test_a_bad_patch_in_the_copy_is_rolled_back_there(readonly):
+    key, root, site = readonly
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}))
+    hotpatch.boot(root)
+    for _ in range(3):
+        assert hotpatch.boot(root) == "patch on trial"
+    assert hotpatch.boot(root) == "rolled back patch 1"
+    assert (hotpatch.overlay_root() / "backend/app/x.py").read_text() == "VALUE = 1\n"
+    assert (root / "backend/app/x.py").read_text() == "VALUE = 1\n"
+
+
+def test_a_writable_app_is_still_patched_in_place(env, tmp_path, monkeypatch):
+    key, root = env
+    monkeypatch.setattr(hotpatch, "_site_packages", lambda: tmp_path / "sp")
+    hotpatch.stage(*make(key, {"backend/app/x.py": "VALUE = 2\n"}))
+    assert hotpatch.boot(root) == "applied patch 1"
+    assert (root / "backend/app/x.py").read_text() == "VALUE = 2\n"
+    assert not (tmp_path / "sp").exists() and not hotpatch.status()["copy"]
+
+
+def test_writable_checks_the_real_folder(tmp_path):
+    root = tmp_path / "inst"
+    (root / "backend" / "app").mkdir(parents=True)
+    assert hotpatch.writable(root)
+    assert not hotpatch.writable(tmp_path / "missing")

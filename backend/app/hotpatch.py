@@ -23,11 +23,20 @@ under you. A full installer update replaces the backend folder and starts a new 
 simply stop applying. requirements*.txt can't be patched: new packages need a full update.
 
 JARVIS_HOTPATCH=off turns it off. JARVIS_PATCH_URL points at another folder holding the three files.
+
+macOS and Linux: an app that can't be written to
+  The Linux AppImage runs from a read-only image, and macOS can refuse writes into Zuvo.app (App Management, or an
+  app opened from the disk image or Downloads). There the patch goes into a copy of the backend in the data folder
+  (patches/live/<version>/backend), and a two-line loader in the Python runtime's site-packages (zuvo_overlay.py +
+  zuvo-overlay.pth, the runtime folder is Zuvo's own and writable) makes `import app` load that copy. Patched HUD
+  files need the app folder itself, so they wait for the next installer there; the backend keeps working with the
+  HUD it has. A full update (new version) simply stops using the old copy.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -357,6 +366,118 @@ def restart_backend(delay: float = 1.5, hard_after: float = 10.0) -> None:
 # ------------------------------------------------------------------ apply / trial / rollback (before the backend starts)
 
 
+# ------------------------------------------------------------------ where a patch goes: the app, or a copy beside it
+
+
+LOADER_NAME = "zuvo_overlay"
+LOADER = '''"""Zuvo hot patches on an app folder that can't be written to (written by app.hotpatch; safe to delete)."""
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+
+class _Overlay:
+    def __init__(self, base):
+        self.base = base
+
+    def find_spec(self, name, path=None, target=None):
+        if name not in ("app", "evals"):
+            return None
+        init = self.base / name / "__init__.py"
+        if not init.is_file():
+            return None
+        return importlib.util.spec_from_file_location(name, init, submodule_search_locations=[str(init.parent)])
+
+
+def install():
+    if os.environ.get("ZUVO_PACKAGED") != "1" or os.environ.get("JARVIS_HOTPATCH", "on").lower() == "off":
+        return
+    data, version = os.environ.get("JARVIS_DATA_DIR", ""), os.environ.get("ZUVO_VERSION", "")
+    if not data or not version:
+        return
+    base = Path(data) / "patches" / "live" / version / "backend"
+    if (base / "READY").is_file() and not any(isinstance(f, _Overlay) for f in sys.meta_path):
+        sys.meta_path.insert(0, _Overlay(base))
+
+
+install()
+'''
+
+
+def writable(root: Path = ROOT) -> bool:
+    """Can a patch be written into the installed app itself? (No on an AppImage, sometimes not inside Zuvo.app.)"""
+    probe = root / "backend" / "app" / ".zuvo-write-test"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def overlay_root(version: str | None = None) -> Path:
+    return _dir() / "live" / (version or app_version())
+
+
+def _site_packages() -> Path:
+    import sysconfig
+
+    return Path(sysconfig.get_paths()["purelib"])
+
+
+def install_loader(site: Path | None = None) -> None:
+    site = site or _site_packages()
+    site.mkdir(parents=True, exist_ok=True)
+    (site / f"{LOADER_NAME}.py").write_text(LOADER, encoding="utf-8")
+    (site / "zuvo-overlay.pth").write_text(f"import {LOADER_NAME}\n", encoding="utf-8")
+
+
+def _make_writable(top: Path) -> None:
+    """Copies keep the source's modes, and an AppImage's files are read-only: open them up for the next patch."""
+    import stat
+
+    for dirpath, dirnames, filenames in os.walk(top):
+        for n in dirnames + filenames:
+            p = Path(dirpath) / n
+            with contextlib.suppress(OSError):
+                p.chmod(p.stat().st_mode | stat.S_IWUSR | stat.S_IRUSR | (stat.S_IXUSR if p.is_dir() else 0))
+    with contextlib.suppress(OSError):
+        top.chmod(top.stat().st_mode | 0o700)
+
+
+def _rmtree(p: Path) -> None:
+    if p.exists():
+        _make_writable(p)
+        shutil.rmtree(p, ignore_errors=True)
+
+
+def _seed_overlay(base_root: Path, version: str) -> Path:
+    """A full copy of the installed backend (app and evals) that patches can change. Made once per version."""
+    out = overlay_root(version)
+    ready = out / "backend" / "READY"
+    if ready.exists():
+        return out
+    tmp = out.with_name(out.name + ".seeding")
+    _rmtree(tmp)
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".zuvo-*")
+    for part in ("app", "evals"):
+        src = base_root / "backend" / part
+        if src.is_dir():
+            shutil.copytree(src, tmp / "backend" / part, ignore=ignore, copy_function=shutil.copyfile)
+    _make_writable(tmp)
+    _rmtree(out)
+    os.replace(tmp, out)
+    return out
+
+
+def _target_root(root: Path) -> tuple[Path, bool]:
+    """(where to write, is it the copy). The installed app when it takes writes, else the copy in the data folder."""
+    if writable(root):
+        return root, False
+    return _seed_overlay(root, app_version()), True
+
+
 def _vstate(st: dict, version: str) -> dict:
     return st.setdefault("versions", {}).setdefault(version, {"applied": 0, "bad": []})
 
@@ -373,10 +494,12 @@ def apply_staged(root: Path = ROOT) -> str:
         _save(st)
         return "dropped a staged patch for another version"
     man = json.loads((src / "manifest.json").read_bytes())
+    root, copy = _target_root(root)
+    files = [f for f in man["files"] if not (copy and f["path"].startswith(HUD_PREFIX))]
     backup = _dir() / "backup" / f"{version}-{man['patch']}"
     backup.mkdir(parents=True, exist_ok=True)
     record = []
-    for f in man["files"]:
+    for f in files:
         rel = f["path"]
         new = (src / "files" / rel).read_bytes()
         if _sha(new) != f["sha256"]:  # changed on disk since it was staged
@@ -390,7 +513,7 @@ def apply_staged(root: Path = ROOT) -> str:
     (backup / "record.json").write_text(json.dumps(record), encoding="utf-8")
     done = []
     try:
-        for f in man["files"]:
+        for f in files:
             target = root / f["path"]
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name(target.name + ".zuvo-new")
@@ -400,14 +523,20 @@ def apply_staged(root: Path = ROOT) -> str:
     except Exception:
         _restore(root, backup, [r for r in record if r["path"] in done])
         raise
+    if copy:
+        (root / "backend" / "READY").write_text(version, encoding="utf-8")
+        install_loader()
     v = _vstate(st, version)
     st["trial"] = {"version": version, "patch": man["patch"], "backup": str(backup), "boots": 0,
-                   "notes": str(man.get("notes", ""))[:300]}
+                   "notes": str(man.get("notes", ""))[:300], "root": str(root)}
     st.pop("staged", None)
     v["applied"] = man["patch"]
     _save(st)
     shutil.rmtree(src, ignore_errors=True)
-    return f"applied patch {man['patch']}"
+    skipped = len(man["files"]) - len(files)
+    return f"applied patch {man['patch']}" + (f" (to the copy in the data folder; {skipped} screen file(s) wait for "
+                                               "the next installer)" if copy and skipped else
+                                               " (to the copy in the data folder)" if copy else "")
 
 
 def _restore(root: Path, backup: Path, record: list) -> None:
@@ -431,7 +560,7 @@ def rollback(root: Path = ROOT, why: str = "") -> str:
         return ""
     backup = Path(tr["backup"])
     record = json.loads((backup / "record.json").read_text(encoding="utf-8"))
-    _restore(root, backup, record)
+    _restore(Path(tr["root"]) if tr.get("root") else root, backup, record)
     v = _vstate(st, tr["version"])
     v["bad"] = sorted(set(v.get("bad", [])) | {tr["patch"]})
     v["applied"] = max([0] + [n for n in range(tr["patch"]) if n not in v["bad"]]) if v.get("applied") == tr["patch"] else v["applied"]
@@ -457,6 +586,8 @@ def boot(root: Path = ROOT) -> str:
         if tr:  # a full update replaced the app: the trial is over
             st.pop("trial", None)
             _save(st)
+        if (overlay_root() / "backend" / "READY").exists():
+            install_loader()  # the runtime was rebuilt (new requirements): put the two loader lines back
         return apply_staged(root) or "nothing to do"
     except Exception as e:
         logger.warning("hot patch boot step failed: %s", e)
@@ -499,7 +630,8 @@ def status() -> dict:
     st = state()
     v = st.get("versions", {}).get(app_version(), {})
     return {"enabled": enabled(), "available": available(), "auto": auto(), "version": app_version(), "applied": v.get("applied", 0), "bad": v.get("bad", []),
-            "staged": bool(st.get("staged")), "trial": bool(st.get("trial"))}
+            "staged": bool(st.get("staged")), "trial": bool(st.get("trial")),
+            "copy": (overlay_root() / "backend" / "READY").exists() if app_version() else False}
 
 
 if __name__ == "__main__":  # python -m app.hotpatch boot | check | status

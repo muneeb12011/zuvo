@@ -163,6 +163,17 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - evals/runner.py: Urdu tasks run in Urdu mode (the language lock answers English mode in English).
   - Tests: test_office_page.py (13), test_wiring.py (7), +3 brain; HUD automations.test.js (new), accounts, phone,
     phoneapp updated. Backend 2,132 pass; all 23 HUD suites pass.
+- 2026-12-17: patch 7 published. Patch 8 (not yet shipped): hot patches on macOS and Linux.
+  - The Linux AppImage runs from a read-only image, and macOS can refuse writes into Zuvo.app. hotpatch.py now checks
+    whether the app folder takes writes; when it doesn't, the patch goes into a copy of the backend in the data folder
+    (patches/live/<version>/backend) and a loader in the runtime's site-packages (zuvo_overlay.py + .pth) makes
+    `import app` load the copy. HUD files can't be swapped there (Electron loads them from the app), so they wait for
+    the next installer. Rollback works on the copy. Windows and writable Macs are patched in place as before.
+  - Tested end to end on Linux: a read-only install, real venv, `python -m app.hotpatch boot`, then `import app.main`
+    loads from the copy. Tests: test_hotpatch.py +5.
+  - Limit: Linux AppImages of 4.0.0-beta.2 (2 downloads) still have the old hotpatch.py, which tries to write into
+    the read-only image and fails, so they can't take ANY patch until they install a newer AppImage. Macs of beta.2
+    take patches only if Zuvo.app is writable (dragged into Applications, not run from the disk image).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 
