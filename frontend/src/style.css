@@ -2043,3 +2043,32 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .ami-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ami-actions button { font-size: 12px; padding: 4px 10px; }
 .ami-actions button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+/* Lead hunt card (leads-ui.ts) */
+.msg.leads-hunt { border: 1px solid var(--border-2); background: var(--surface); border-radius: 12px; padding: 10px 12px; display: grid; gap: 10px; }
+.ldh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.ldh-head b { font-size: 15px; }
+.ldh-meta { font-size: 11px; color: var(--text-3); }
+.ldh-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.ldh-tile { background: var(--surface-3); border-radius: 8px; padding: 6px 4px; text-align: center; display: grid; gap: 1px; }
+.ldh-tile b { font-size: 16px; }
+.ldh-tile span { font-size: 10.5px; color: var(--text-3); }
+.ldh-tile.ok b { color: var(--accent); }
+.ldh-tile.warn b { color: var(--warm); }
+.ldh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ldh-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ldh-fit { flex: none; width: 28px; text-align: center; font-size: 11px; font-weight: 700; color: var(--text-3); }
+.ldh-fit.hi { color: var(--accent); }
+.ldh-fit.mid { color: var(--warm); }
+.ldh-lead { flex: 1; min-width: 0; display: grid; }
+.ldh-lead a, .ldh-lead span { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.ldh-lead a { color: var(--accent); text-decoration: none; }
+.ldh-lead a:hover { text-decoration: underline; }
+.ldh-lead small { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ldh-stage { flex: none; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.ldh-stage.ldh-replied, .ldh-stage.ldh-won { background: var(--accent-soft); color: var(--accent); }
+.ldh-stage.ldh-in_review { background: var(--warm-soft); color: var(--warm); }
+.ldh-more { font-size: 11px; color: var(--text-3); padding-left: 36px; }
+.ldh-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ldh-actions button { font-size: 12px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border-2); background: transparent; color: var(--text); cursor: pointer; }
+.ldh-actions button.ldh-primary { background: var(--accent); border-color: var(--accent); color: #fff; }

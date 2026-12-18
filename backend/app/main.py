@@ -2219,6 +2219,37 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
         elif name == "automation_idea_dismiss":
             await loop.run_in_executor(None, automine.dismiss, str(args.get("id", ""))[:20])
             await hub.send(ws, {"type": "automation_idea_dismissed", "id": args.get("id")})
+        elif name == "leads_export":
+            from . import leadbook
+            from .tools.office_tools import shown
+
+            def _export_and_open() -> tuple[dict, dict]:
+                ref = str(args.get("hunt", ""))[:40]
+                book = leadbook.load(ref) if ref else leadbook.latest()
+                if not book:
+                    raise ValueError("there's no lead hunt yet. Say 'find leads' first")
+                book = leadbook.refresh(book)
+                kind = str(args.get("kind", "pdf"))[:10]
+                old = (book.get("exports") or {}).get({"xlsx": "excel"}.get(kind, kind))
+                ex = {"ok": True, "kind": kind, "where": old} if old and not str(old).startswith("http") and \
+                    os.path.exists(old) and not args.get("fresh") else leadbook.export(book, kind)
+                if ex.get("ok"):
+                    if str(ex["where"]).startswith("http"):
+                        import webbrowser
+
+                        webbrowser.open(ex["where"])
+                    else:
+                        shown(ex["where"])
+                return ex, leadbook.public(book)
+
+            try:
+                ex, pub = await loop.run_in_executor(UI_POOL, _export_and_open)
+            except (ValueError, OSError, TypeError) as e:
+                await hub.send(ws, {"type": "notice", "level": "warn", "text": f"Couldn't open that lead hunt: {e}"})
+            else:
+                text = f"Opened the leads {ex['kind']}." if ex.get("ok") else f"Not exported: {ex.get('message')}"
+                await hub.send(ws, {"type": "notice", "level": "info" if ex.get("ok") else "warn", "text": text})
+                await hub.send(ws, {"type": "leads_hunt", "hunt": pub})
         elif name == "automation_ideas":
             items = await loop.run_in_executor(None, automine.current)
             await hub.send(ws, {"type": "automation_ideas", "items": items[:10]})

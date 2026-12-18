@@ -14,6 +14,12 @@ files.
 - "Every morning: read order emails, enter them into SalesPro, build the report, draft the email to my manager. Save that as daily orders." This uses **run_sales_job** with save_as. After that, "run daily orders" repeats the whole job with no model thinking. You still approve the entry step, and the email is only saved as an Outlook draft.
 - "Find contacts for bakeries in Lahore." This uses **find_business_contacts** and runs as a background job with no browser window. The business list comes from the Google Places API key (Settings), a Maps list on screen, or a sheet. Zuvo fetches each business's own website (home, contact and about pages), respects robots.txt, and skips sites that block or show a captcha, listing them. It never guesses an address. The results go to a batch and an Excel file.
 
+## Lead hunts (end to end)
+
+- "Find leads", "find me 20 clients and put them in a sheet" uses **hunt_leads**. It uses your lead profile (filled from your personal profile the first time), takes the number you say or 15, and saves the hunt as a Zuvo leads file (`.zuvoleads`). It exports a designed PDF by default, or an Excel workbook or a formatted Google Sheet.
+- "How are my leads doing?" uses **lead_tracker**: found, drafted, in review, sent, applied, replied, won, and the reply rate. It checks Gmail or desktop Outlook for replies from leads you contacted (read-only). "I applied to lead 12" uses **set_lead_stage**.
+- The chat shows a card with the counts, the best five leads and Open PDF / Excel / Google Sheet. The Office page's Leads card shows the last hunt.
+
 ## Outlook (one step, no clicking)
 
 - "Email Rita the quote" uses **outlook_email**. On desktop Outlook, Zuvo fills the email through Outlook itself: show opens it filled in, draft saves it, and send sends it after your approval card. On Outlook on the web, it opens a new email in Chrome with To, Subject and Body already filled, and sending is one click on Send.

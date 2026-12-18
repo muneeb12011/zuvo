@@ -1965,6 +1965,7 @@ function handle(m: any) {
   updHandle(m); // "Updating Zuvo, one moment" and the Update ready bar (update-ui.ts)
   rcpHandle(m); // the receipt under the reply: what was done, checked, undoable (receipt-ui.ts)
   amiHandle(m); // "I noticed you keep doing this by hand" (automine-ui.ts)
+  ldhHandle(m); // lead hunt card: pipeline counts, best leads, open PDF / Excel / Sheet (leads-ui.ts)
   acctHandle(m); // AI Accounts: the user's ChatGPT, Claude, Gemini... web accounts (accounts-ui.ts)
   oaHandle(m); // the Office & Automation page (automations-ui.ts)
   traceHandle(m); // the Trace view and its alerts (trace-ui.ts)

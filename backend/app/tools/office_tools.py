@@ -27,6 +27,20 @@ def _exists(ext: str):
     return rule
 
 
+def shown(p) -> str:
+    """Open a finished file in its own app (Excel, Word, the PDF viewer) when the user asked to see it."""
+    import os
+    import sys
+
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(p))  # noqa: S606 - a file Zuvo just wrote, opened in the user's default app
+            return " Opened it."
+    except OSError as e:
+        return f" (Couldn't open it: {e.strerror or e})"
+    return ""
+
+
 def _arg_list(v):
     if isinstance(v, str):
         try:
@@ -53,6 +67,7 @@ def _missing(lib: str) -> ToolResult:
         "path": {"type": "string", "description": "File name or path (.xlsx); a bare name goes in Zuvo's files folder"},
         "sheets": {"type": "array", "items": {"type": "object"}},
         "title": {"type": "string", "description": "Optional title line above the first sheet's table"},
+        "open": {"type": "boolean", "description": "Open it in Excel when it's done (the user wants to see or finish it)"},
     },
     ["path", "sheets"],
     category="office",
@@ -60,7 +75,7 @@ def _missing(lib: str) -> ToolResult:
     mutates=True,
     parallel_safe=True,
 )
-def excel_build(path: str, sheets: list, title: str = "") -> ToolResult:
+def excel_build(path: str, sheets: list, title: str = "", open: bool = False) -> ToolResult:  # noqa: A002
     from ..office import excel
 
     if not excel.available():
@@ -78,7 +93,7 @@ def excel_build(path: str, sheets: list, title: str = "") -> ToolResult:
         if s.get("summary"):
             line += f", summary of {len(s['summary'])} groups"
         parts.append(line)
-    return ToolResult(f"Saved {p} ({'; '.join(parts)}).")
+    return ToolResult(f"Saved {p} ({'; '.join(parts)}).{shown(p) if open else ''}")
 
 
 @tool(
@@ -91,6 +106,7 @@ def excel_build(path: str, sheets: list, title: str = "") -> ToolResult:
         "subtitle": {"type": "string"},
         "blocks": {"type": "array", "items": {"type": "object"}},
         "letterhead": {"type": "boolean", "description": "Company header and footer (default true)"},
+        "open": {"type": "boolean", "description": "Open it in Word when it's done (the user wants to see or finish it)"},
     },
     ["path", "blocks"],
     category="office",
@@ -98,14 +114,15 @@ def excel_build(path: str, sheets: list, title: str = "") -> ToolResult:
     mutates=True,
     parallel_safe=True,
 )
-def word_build(path: str, blocks: list, title: str = "", subtitle: str = "", letterhead: bool = True) -> ToolResult:
+def word_build(path: str, blocks: list, title: str = "", subtitle: str = "", letterhead: bool = True,
+               open: bool = False) -> ToolResult:  # noqa: A002
     from ..office import word
 
     if not word.available():
         return _missing("python-docx")
     p = out_path(path, ".docx")
     res = word.build(p, title, [b for b in _arg_list(blocks) if isinstance(b, dict)], letterhead, subtitle)
-    return ToolResult(f"Saved {p} ({sum(res['blocks'].values())} blocks).")
+    return ToolResult(f"Saved {p} ({sum(res['blocks'].values())} blocks).{shown(p) if open else ''}")
 
 
 @tool(
@@ -118,6 +135,7 @@ def word_build(path: str, blocks: list, title: str = "", subtitle: str = "", let
         "blocks": {"type": "array", "items": {"type": "object"}},
         "letterhead": {"type": "boolean"},
         "landscape": {"type": "boolean"},
+        "open": {"type": "boolean", "description": "Open it in the PDF viewer when it's done (the user wants to see or finish it)"},
     },
     ["path", "blocks"],
     category="office",
@@ -125,14 +143,15 @@ def word_build(path: str, blocks: list, title: str = "", subtitle: str = "", let
     mutates=True,
     parallel_safe=True,
 )
-def pdf_build(path: str, blocks: list, title: str = "", subtitle: str = "", letterhead: bool = True, landscape: bool = False) -> ToolResult:
+def pdf_build(path: str, blocks: list, title: str = "", subtitle: str = "", letterhead: bool = True, landscape: bool = False,
+              open: bool = False) -> ToolResult:  # noqa: A002
     from ..office import pdf
 
     if not pdf.available():
         return _missing("reportlab")
     p = out_path(path, ".pdf")
     res = pdf.build(p, title, [b for b in _arg_list(blocks) if isinstance(b, dict)], letterhead, subtitle, landscape)
-    return ToolResult(f"Saved {p} ({res['pages']} page(s)).")
+    return ToolResult(f"Saved {p} ({res['pages']} page(s)).{shown(p) if open else ''}")
 
 
 @tool(
@@ -203,7 +222,7 @@ def mail_merge(template: str, source: str, name_pattern: str = "", folder: str =
     out_dir.mkdir(parents=True, exist_ok=True)
     made, missing = [], set()
     for i, r in enumerate(rows[:500], 1):
-        values = dict(zip(cols, r))
+        values = dict(zip(cols, r, strict=False))
         name = fill_name(name_pattern or f"{t.stem} {{{cols[0]}}}", values) or f"{t.stem} {i}"
         p = out_dir / f"{name}.docx"
         n = 2

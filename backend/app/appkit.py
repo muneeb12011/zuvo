@@ -265,8 +265,8 @@ def record_use(item_id: str, lead_id: int | None = None) -> None:
 
 
 def on_lead_status(lead_id: int, status: str) -> None:
-    """leads.set_status calls this: a lead that became 'won' counts for whatever was sent to it."""
-    if status != "won":
+    """leads.set_status calls this: a lead that replied (or was won) counts for whatever was sent to it."""
+    if status not in ("won", "replied"):
         return
     with _lock:
         items = load()

@@ -213,6 +213,18 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     maximised: numbered controls are found again in the live window (AutomationId, then label + type, never guessed
     between look-alikes); otherwise the refusal (grounding.WindowChanged) carries a fresh screenshot.
   - Tests: test_instant.py (31), test_window_fix.py (8).
+- 2026-12-18: patch 12 (not yet shipped), leads end to end:
+  - leadbook.py + tools/leadbook_tools.py (hunt_leads, lead_tracker, set_lead_stage, export_lead_hunt): the lead
+    profile, filled once from the personal profile when empty; the asked number or 15 (JARVIS_LEADS_PER_HUNT, max 50);
+    each hunt is a .zuvoleads file (format "zuvo.leads" v1, JSON) in DATA_DIR/leads/hunts with a snapshot and stage
+    history per lead. Exports: designed PDF (reportlab, stat tiles, colour-coded fit and stages), Excel (Stage
+    drop-down, filters, Summary sheet with live COUNTIFs), formatted Google Sheet (Sheets API batchUpdate).
+  - Stages found/drafted/in review/sent/applied/replied/won/skipped map 1:1 to leads.db statuses ("applied" and
+    "replied" are new there; fit.KEPT and appkit count them). Replies: mail FROM the lead's address since contact,
+    via Gmail or desktop Outlook, read-only.
+  - HUD: leads-ui.ts chat card (tiles, best 5, Open PDF/Excel/Sheet, Check replies; action leads_export) and the
+    Office page's Leads card shows the last hunt. excel_build / word_build / pdf_build take open=true.
+  - Tests: test_leadbook.py (12), ui-test/leads.test.js (15 checks).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

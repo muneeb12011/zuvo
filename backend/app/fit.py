@@ -33,7 +33,7 @@ GOOD = 50
 MAYBE = 30
 GOALS = ("clients", "jobs", "both")
 MODES = ("remote", "onsite", "hybrid", "any")
-KEPT = ("interesting", "drafted", "approved", "contacted", "won")
+KEPT = ("interesting", "drafted", "approved", "contacted", "applied", "replied", "won")
 LEARN_MIN = 4  # labelled leads needed before history counts
 LEARN_CAP = 20
 

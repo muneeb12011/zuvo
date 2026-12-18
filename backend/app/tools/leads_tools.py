@@ -153,7 +153,8 @@ def draft_outreach(id: int) -> str:  # noqa: A002
 
 @tool(
     "update_lead",
-    "Change a lead's status (new, interesting, drafted, approved, contacted, won, skip) and optionally add a note. "
+    "Change a lead's status (new, interesting, drafted, approved, contacted, applied, replied, won, skip) and "
+    "optionally add a note. "
     "Mark 'contacted' only when the user says they sent something.",
     {"id": {"type": "integer"}, "status": {"type": "string"}, "note": {"type": "string"}},
     ["id", "status"],

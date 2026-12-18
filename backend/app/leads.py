@@ -39,7 +39,7 @@ from . import config
 DB_PATH: Path = config.DATA_DIR / "leads.db"
 USER_AGENT = "JarvisLeads/1.0 (personal assistant; contact: the person who runs it)"
 CACHE_SECONDS = 6 * 3600
-STATUSES = ("new", "interesting", "drafted", "approved", "contacted", "won", "skip")
+STATUSES = ("new", "interesting", "drafted", "approved", "contacted", "applied", "replied", "won", "skip")
 
 HttpGet = Callable[[str], Any]  # url -> parsed JSON or text
 

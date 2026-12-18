@@ -70,6 +70,13 @@ def _batches() -> list[dict]:
     return batches.recent(5)
 
 
+def _hunt() -> dict:
+    from . import leadbook
+
+    book = leadbook.latest()
+    return leadbook.counts(leadbook.refresh(book)) if book else {}
+
+
 def _places() -> bool:
     from .sales import contacts
 
@@ -96,6 +103,7 @@ def systems(snap: dict | None = None) -> list[dict]:
     s = snap if snap is not None else {
         "business": _safe(_business, {}), "autopilot": _safe(_autopilot, {}), "drafts": _safe(_drafts, 0),
         "staff": _safe(_staff, 0), "apps": _safe(_apps, []), "places": _safe(_places, False),
+        "hunt": _safe(_hunt, {}),
     }
     biz = s.get("business") or {}
     auto = s.get("autopilot") or {}
@@ -104,6 +112,9 @@ def systems(snap: dict | None = None) -> list[dict]:
     staff = int(s.get("staff") or 0)
     apps = s.get("apps") or []
     drafts = int(s.get("drafts") or 0)
+    hunt = s.get("hunt") or {}
+    hunt_status = (f"Last hunt: {hunt.get('total', 0)} leads · {hunt.get('contacted', 0)} contacted · "
+                   f"{hunt.get('replied', 0) + hunt.get('won', 0)} replied") if hunt.get("total") else ""
     windows = sys.platform == "win32"
     need_company = "" if company else "Add your company name and details first: they go on every document."
 
@@ -150,11 +161,14 @@ def systems(snap: dict | None = None) -> list[dict]:
              setup="" if apps else "Open your entry program and let Zuvo learn its form once.",
              setup_say="Learn the entry form that's open on my screen with scan_app_form, then save it with save_app_form."),
         item("leads", "Leads & outreach", "Customers & sales",
-             "Finds leads, drafts a message for each, and puts the list with its messages in a sheet you can send from.",
-             [_start("Find new leads", "Find new leads with find_leads for my profile and list the best ones."),
+             "Finds fresh leads that fit your profile, saves them as a designed PDF, Excel or Google Sheet, and tracks "
+             "who you sent to, applied to, and who replied.",
+             [_start("Find leads (PDF)", "Find fresh leads for my profile with hunt_leads and save them as a PDF."),
+              _start("Find leads into Google Sheets", "Find fresh leads for my profile with hunt_leads, export sheet."),
+              _start("How are my leads doing?", "Show how my latest lead hunt is going with lead_tracker, and check for replies."),
               _start("Leads + messages in Google Sheets", "Draft a short outreach message for each of my open leads with draft_outreach, then put every lead with its message into a new Google Sheet with open_in_google_sheets (columns: company, role, link, email, message). Don't type them cell by cell."),
               _start("Find business contacts", "Find published emails and phones for businesses with find_business_contacts. Ask me what kind of business and where.")],
-             status="Ready" if s.get("places") else "Ready (contact finder works better with a Places key)"),
+             status=hunt_status or ("Ready" if s.get("places") else "Ready (contact finder works better with a Places key)")),
         item("reports", "Sales reports", "Customers & sales",
              "Daily and monthly sales reports from your sales book, with totals per customer and product.",
              [_start("Today's sales report", "Make today's sales report with sales_report."),
