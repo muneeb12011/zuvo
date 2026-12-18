@@ -139,19 +139,28 @@ def link_re_lab(folder: str = "", action: str = "link") -> ToolResult:
 
 @tool(
     "open_re_lab",
-    "Open the reverse engineering lab's own screen (palimpsest: function graph, pseudocode, emulator; the user "
-    "drags a program onto it) inside Zuvo, or in the default browser with browser=true. Needs the lab set up "
-    "(link_re_lab).",
-    {"browser": {"type": "boolean"}},
+    "Open the reverse engineering lab's own screen (palimpsest: function graph, pseudocode, strings, imports, "
+    "emulator) inside Zuvo, or in the default browser with browser=true. Pass `path` (a .exe/.dll/.so or any "
+    "program file) to open that program in it, e.g. after triaging it. Needs the lab set up (link_re_lab).",
+    {"path": {"type": "string", "description": "Full path of a program to open in the lab"},
+     "browser": {"type": "boolean"}},
     category="reverse",
 )
-def open_re_lab(browser: bool = False) -> ToolResult:
+def open_re_lab(path: str = "", browser: bool = False) -> ToolResult:
     from .. import relab, relab_ui
 
     try:
-        url = relab_ui.open_in_browser() if browser else relab_ui.start()
+        got = relab_ui.open_ui([path] if path else None)
+        url = got["url"]
+        if browser:
+            relab_ui.open_in_browser()
     except (relab.LinkError, OSError) as e:
         return ToolResult(str(e), ok=False)
+    if path and not got["loaded"]:
+        return ToolResult("; ".join(got["errors"]) or f"The lab couldn't open {path}.", ok=False)
     where = "in your browser" if browser else "in Zuvo"
-    return ToolResult(f"The lab is open {where} ({url}). Drag a program onto it to start.",
-                      ui=None if browser else {"type": "relab_ui", "url": url})
+    what = (f" with {', '.join(got['loaded'])}" if got["loaded"] else
+            " (empty: pick a program with its Open button, or ask me to open one)" if not got.get("count") else "")
+    return ToolResult(f"The lab is open {where}{what} ({url}).",
+                      ui=None if browser else {"type": "relab_ui", "url": url, "count": got.get("count", 0),
+                                               "reload": bool(got["loaded"])})

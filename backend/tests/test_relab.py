@@ -277,21 +277,32 @@ def test_the_prompt_sends_program_analysis_to_the_lab_only_when_linked(monkeypat
 # ------------------------------------------------------------------ the lab's own screen (relab_ui.py)
 
 _FAKE_SERVE = '''
-import sys, http.server
+import json, sys, http.server, urllib.parse
 port = int(sys.argv[sys.argv.index("--port") + 1])
 assert sys.argv[1] == "serve" and "--no-open" in sys.argv
+sessions = []
 class H(http.server.BaseHTTPRequestHandler):
+    def _send(self, code, body, ctype="application/json"):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"<html>palimpsest</html>")
+        if self.path == "/api/sessions":
+            return self._send(200, json.dumps(sessions).encode())
+        self._send(200, b"<html>palimpsest</html>", "text/html")
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        name = urllib.parse.parse_qs(u.query)["name"][0]
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        if not data.startswith(b"MZ"):
+            return self._send(415, json.dumps({"error": "not a PE file"}).encode())
+        sessions.append({"id": str(len(sessions)), "name": name, "format": "PE", "functions": 3})
+        self._send(200, json.dumps(sessions[-1]).encode())
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
 '''
 
 
-def test_the_lab_screen_starts_once_on_localhost_and_stops(tmp_path, monkeypatch):
+def _fake_lab(tmp_path, monkeypatch):
     import sys
-
-    from app import relab_ui
 
     code = tmp_path / "lab"
     (code / "palimpsest").mkdir(parents=True)
@@ -301,15 +312,47 @@ def test_the_lab_screen_starts_once_on_localhost_and_stops(tmp_path, monkeypatch
     cfg.write_text(json.dumps({"mcp_servers": {"re-lab": {"command": sys.executable, "args": [], "cwd": str(code),
                                                           "env": {"RE_LAB_OUTPUT": str(tmp_path / "out")}}}}), encoding="utf-8")
     monkeypatch.setattr(integrations, "INTEGRATIONS_FILE", cfg)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+
+
+def test_the_lab_screen_starts_once_on_localhost_and_stops(tmp_path, monkeypatch):
+    from app import relab_ui
+
+    _fake_lab(tmp_path, monkeypatch)
     try:
         url = relab_ui.start()
         assert re.fullmatch(r"http://127\.0\.0\.1:\d+/", url) and relab_ui.running() == url
         assert relab_ui.start() == url  # already running: the same one
         r = REGISTRY["open_re_lab"].func()
-        assert r.ok and r.ui == {"type": "relab_ui", "url": url}
+        assert r.ok and r.ui["type"] == "relab_ui" and r.ui["url"] == url and r.ui["count"] == 0 and "empty" in r.text
     finally:
         relab_ui.stop()
     assert relab_ui.running() == ""
+
+
+def test_zuvo_loads_programs_into_the_lab_and_reopens_them_after_a_restart(tmp_path, monkeypatch):
+    from app import relab_ui
+
+    _fake_lab(tmp_path, monkeypatch)
+    app_exe = tmp_path / "My App.exe"
+    app_exe.write_bytes(b"MZ" + b"\0" * 64)
+    bad = tmp_path / "notes.txt"
+    bad.write_text("hello", encoding="utf-8")
+    try:
+        r = REGISTRY["open_re_lab"].func(path=str(app_exe))
+        assert r.ok and "My App.exe" in r.text and r.ui["count"] == 1 and r.ui["reload"]
+        got = relab_ui.load([str(app_exe), str(bad), str(tmp_path / "gone.exe")])
+        assert got["loaded"] == ["My App.exe"] and len(relab_ui.sessions()) == 1  # not loaded twice
+        assert any("not a PE file" in e for e in got["errors"]) and any("gone.exe" in e for e in got["errors"])
+        assert not REGISTRY["open_re_lab"].func(path=str(bad)).ok
+        assert relab_ui.recent() == [str(app_exe)]
+    finally:
+        relab_ui.stop()
+    try:  # Zuvo restarted: the lab's own server is fresh and empty, opening it puts the program back
+        got = relab_ui.open_ui()
+        assert got["loaded"] == ["My App.exe"] and got["count"] == 1
+    finally:
+        relab_ui.stop()
 
 
 def test_the_lab_screen_needs_the_lab_set_up(tmp_path, monkeypatch):

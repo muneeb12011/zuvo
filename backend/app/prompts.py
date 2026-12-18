@@ -169,7 +169,9 @@ def _relab_rule() -> str:
             "emulate and 'what changed between versions', use the re_lab_* tools, not re_inspect: "
             "re_lab_triage_binary first, then follow its next_steps. If a call returns a job id, call "
             "re_lab_job_status with it. Keep re_inspect/re_data/re_strings/re_unpack/re_api for app folders, data "
-            "files (SQLite, .dbf, Access), Electron/PyInstaller/installer unpacking and website APIs. The same "
+            "files (SQLite, .dbf, Access), Electron/PyInstaller/installer unpacking and website APIs. To SHOW a "
+            "program in the lab's screen (graph, pseudocode), or when the user says 'open it in the lab', call "
+            "open_re_lab with its path. The same "
             "limits apply: only for the user's own software and software they use for work.\n")
 
 

@@ -5,16 +5,23 @@ It is the lab's `python -m palimpsest serve`, started on demand with the same Py
 integrations.json runs the re-lab server with, so it works the same for the user's own palimpsest folder and for the
 signed download (relab_pack.py). It listens on 127.0.0.1 only, on a free port, and stops with Zuvo. The HUD shows it
 in a full page (automations-ui.ts, event "relab_ui"); "Open in browser" hands the same address to the default browser.
+
+The UI starts empty (nothing to show until a program is loaded), so Zuvo loads programs into it itself: load() posts
+a file to the UI's own /api/upload, the same call its Open button makes. The last few programs are remembered and
+loaded again when the lab is opened after a restart (open_ui), so it never opens blank once it has been used.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -26,6 +33,8 @@ _lock = threading.Lock()
 _proc: subprocess.Popen | None = None
 _url = ""
 START_WAIT = 20.0
+MAX_FILE = 256 * 1024 * 1024  # palimpsest's own upload cap
+KEEP = 5  # programs remembered for the next start
 
 
 def _spec() -> tuple[str, str, dict]:
@@ -58,6 +67,103 @@ def _answers(url: str) -> bool:
 def running() -> str:
     """The UI's address while it runs, else ''."""
     return _url if _proc is not None and _proc.poll() is None else ""
+
+
+def _recent_file() -> Path:
+    from . import config
+
+    return Path(config.DATA_DIR) / "re-lab" / "ui_recent.json"
+
+
+def recent() -> list[str]:
+    """Programs loaded into the lab before, newest first (only ones that still exist)."""
+    try:
+        items = json.loads(_recent_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [p for p in items if isinstance(p, str) and Path(p).is_file()][:KEEP] if isinstance(items, list) else []
+
+
+def _remember(path: str) -> None:
+    items = [path] + [p for p in recent() if os.path.normcase(p) != os.path.normcase(path)]
+    f = _recent_file()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(items[:KEEP], ensure_ascii=False), encoding="utf-8")
+        tmp.replace(f)
+    except OSError:
+        logger.debug("couldn't save the lab's recent programs", exc_info=True)
+
+
+def sessions(url: str = "") -> list[dict]:
+    """What the running UI has loaded: [{id, name, format, functions}]."""
+    url = url or running()
+    if not url:
+        return []
+    try:
+        with urllib.request.urlopen(url + "api/sessions", timeout=3) as r:  # noqa: S310 - our own 127.0.0.1 server
+            data = json.loads(r.read().decode("utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _upload(url: str, path: Path, timeout: float) -> dict:
+    data = path.read_bytes()
+    req = urllib.request.Request(  # noqa: S310 - our own 127.0.0.1 server
+        f"{url}api/upload?name={urllib.parse.quote(path.name)}", data=data, method="POST",
+        headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(data))})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read().decode("utf-8")).get("error") or e.reason
+        except Exception:
+            why = e.reason
+        raise relab.LinkError(f"The lab couldn't open {path.name}: {why}") from e
+
+
+def load(paths: list[str], timeout: float = 180.0) -> dict:
+    """Open programs in the lab's screen (starting it if needed). Returns {url, loaded: [names], errors: [text]}.
+    Programs it already has are not loaded twice."""
+    url = start()
+    have = {str(x.get("name", "")).lower() for x in sessions(url)}
+    loaded, errors = [], []
+    for raw in paths[:8]:
+        p = Path(str(raw or "").strip().strip('"')).expanduser()
+        if not p.is_file():
+            errors.append(f"{p.name or raw}: not a file I can find")
+            continue
+        if p.stat().st_size > MAX_FILE:
+            errors.append(f"{p.name}: bigger than the lab's 256 MB limit")
+            continue
+        if p.name.lower() in have:
+            loaded.append(p.name)
+            _remember(str(p))
+            continue
+        try:
+            _upload(url, p, timeout)
+        except (relab.LinkError, OSError) as e:
+            errors.append(str(e))
+            continue
+        have.add(p.name.lower())
+        loaded.append(p.name)
+        _remember(str(p))
+    return {"url": url, "loaded": loaded, "errors": errors}
+
+
+def open_ui(paths: list[str] | None = None) -> dict:
+    """Start the UI and make sure it isn't blank: load `paths`, else (when it has nothing yet) the programs from last
+    time. Returns {url, loaded, errors, count}."""
+    url = start()
+    want = list(paths or [])
+    if not want and not sessions(url):
+        want = list(reversed(recent()))  # oldest first, so the newest ends up on top
+    out = load(want) if want else {"url": url, "loaded": [], "errors": []}
+    out["count"] = len(sessions(url))
+    return out
 
 
 def start() -> str:

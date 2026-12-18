@@ -23,6 +23,7 @@ const dom = new JSDOM(fs.readFileSync(path.join(DIST, "index.html"), "utf8"), {
   beforeParse(w) {
     const noop = () => {};
     w.hud = {
+      pickPaths: async () => ["C:\\apps\\billing.exe"],
       config: async () => ({ token: "t", backend: "http://127.0.0.1:8000" }), setLayout: async (l) => l, hide: noop, show: noop, notify: noop,
       openConfig: noop, openExternal: noop, onLayout: noop, onListen: noop, onStop: noop, onTextAction: noop,
     };
@@ -182,6 +183,23 @@ const payload = {
   check("Open in browser asks the backend", sent("relab_ui_browser").length === 1);
   click(lab.querySelector('[data-act="lab-close"]'));
   check("Close hides the lab page", lab.hidden);
+  w.oaLabOpen();
+  push({ type: "relab_ui", url: "http://127.0.0.1:51234/", count: 0, loaded: [], errors: [] });
+  await wait(5);
+  check("an empty lab says how to load a program", /Nothing is loaded yet/.test(lab.querySelector("[data-lab-note]").textContent) && !lab.querySelector("[data-lab-note]").hidden);
+  const pickBtn = lab.querySelector('[data-act="lab-pick"]');
+  check("the lab has an Open a program button", !!pickBtn);
+  click(pickBtn);
+  await wait(20);
+  check("picking a program sends it to the lab", sent("relab_ui_load").some((m) => m.args.paths[0] === "C:\\apps\\billing.exe") && pickBtn.disabled);
+  const frameBefore = lab.querySelector("iframe");
+  push({ type: "relab_ui", url: "http://127.0.0.1:51234/", count: 1, loaded: ["billing.exe"], errors: [], reload: true });
+  await wait(5);
+  check("after loading, the lab reloads and says what opened", lab.querySelector("iframe") !== frameBefore && /Opened billing\.exe/.test(lab.textContent) && !pickBtn.disabled);
+  push({ type: "relab_ui", url: "http://127.0.0.1:51234/", count: 1, loaded: [], errors: ["The lab couldn't open notes.txt: not a PE file"] });
+  await wait(5);
+  check("a program the lab can't read says why", lab.querySelector("[data-lab-note]").classList.contains("bad") && /not a PE file/.test(lab.textContent));
+  w.oaLabClose();
 
   check("no runtime errors", errors.length === 0, errors.join("\n"));
   console.log(failures ? `\n${failures} OFFICE PAGE CHECK(S) FAILED` : "\nALL OFFICE PAGE CHECKS PASSED");

@@ -2333,3 +2333,29 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .acct-council > .zp-primary { align-self: flex-start; }
 .acct-backup { margin-bottom: 14px; border-color: var(--accent-ring); }
 .acct-backup .zp-switch { border-bottom: 0; padding: 4px 0; }
+
+/* ---- Full pages over the HUD: the header's drag strip (#drag) sits under them, and Electron keeps drag regions
+   even under other elements, so anything in a page's top 44px (the lab's Close, AI Accounts' tabs) was dead.
+   An open page takes the drag strip away. ---- */
+.zp:not([hidden]) { -webkit-app-region: no-drag; }
+.zp:not([hidden]) * { -webkit-app-region: no-drag; }
+.oa-lab-note { padding: 8px 18px; font-size: 12.5px; color: var(--text-2); border-bottom: 1px solid var(--oa-hair); background: rgba(212, 255, 63, 0.05); }
+.oa-lab-note.bad { color: var(--warm); background: rgba(255, 140, 80, 0.06); }
+.oa-lab-note[hidden] { display: none; }
+#labSheet .oa-lab-bar button.zp-primary { border-color: var(--accent); }
+@media (max-width: 640px) {
+  .oa-lab-bar { gap: 8px; padding: 10px 12px; flex-wrap: wrap; }
+  .oa-lab-bar .oa-eyebrow, .oa-lab-url, .oa-lab-wide { display: none; }
+  .oa-lab-bar b { font-size: 17px; }
+  #labSheet .oa-lab-bar button { min-height: 32px; padding: 5px 12px; font-size: 12.5px; }
+  .oa-lab-note { padding: 7px 12px; }
+  #acctSheet .zp-tabs, #autoSheet .zp-tabs { gap: 14px; overflow-x: auto; scrollbar-width: none; }
+  #acctSheet .zp-tabs button, #autoSheet .zp-tabs button { flex: none; white-space: nowrap; }
+  #acctSheet .zp-tabs::-webkit-scrollbar, #autoSheet .zp-tabs::-webkit-scrollbar { display: none; }
+  #acctSheet .zp-top, #autoSheet .zp-top { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+  #acctSheet .zp-actions, #autoSheet .zp-actions { flex-wrap: wrap; }
+  .acct-council-row { flex-direction: column; align-items: stretch; }
+  .acct-council-row .zp-primary { width: 100%; }
+  .acct-cols { grid-template-columns: 1fr; }
+  .acct-rules-grid { grid-template-columns: 1fr 1fr; }
+}

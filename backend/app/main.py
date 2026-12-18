@@ -1775,16 +1775,24 @@ async def _proof_action(ws, name: str, args: dict) -> None:
         await hub.broadcast({"type": "notice", "level": "warn" if p.get("status") == "failed" else "info", "text": text})
 
 
-async def _relab_ui_action(ws: WebSocket, name: str) -> None:
-    """The reverse engineering lab's own screen (relab_ui.py), shown in the HUD or the default browser."""
+async def _relab_ui_action(ws: WebSocket, name: str, args: dict | None = None) -> None:
+    """The reverse engineering lab's own screen (relab_ui.py), shown in the HUD or the default browser.
+    relab_ui_open / relab_ui_load also load programs into it (the ones picked, else the ones from last time)."""
     from . import relab, relab_ui
 
     if hasattr(ws, "device_id"):
         raise PermissionError("Open the lab at the PC.")
     try:
-        fn = relab_ui.open_in_browser if name == "relab_ui_browser" else relab_ui.start
-        url = await asyncio.to_thread(fn)
-        await hub.send(ws, {"type": "relab_ui", "url": url, "browser": name == "relab_ui_browser"})
+        if name == "relab_ui_browser":
+            url = await asyncio.to_thread(relab_ui.open_in_browser)
+            await hub.send(ws, {"type": "relab_ui", "url": url, "browser": True})
+            return
+        raw = (args or {}).get("paths")
+        paths = [str(p) for p in raw[:8]] if isinstance(raw, list) else []
+        got = await asyncio.to_thread(relab_ui.open_ui, paths)
+        await hub.send(ws, {"type": "relab_ui", "url": got["url"], "count": got.get("count", 0),
+                            "loaded": got.get("loaded", []), "errors": got.get("errors", []),
+                            "reload": bool(got.get("loaded"))})
     except (relab.LinkError, OSError) as e:
         await hub.send(ws, {"type": "relab_ui", "error": str(e)})
 
@@ -1997,8 +2005,8 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
                 talk.prewarm(agent.brain)  # open the connection to the talk model while they are still speaking
         elif name in ("automations_get", "autopilot_set", "autopilot_run_now"):
             await _automations_action(ws, name, args)
-        elif name in ("relab_ui_open", "relab_ui_browser"):
-            await _relab_ui_action(ws, name)
+        elif name in ("relab_ui_open", "relab_ui_browser", "relab_ui_load"):
+            await _relab_ui_action(ws, name, args)
         elif name in ("office_get", "office_save_business", "office_places_key", "office_app_delete",
                       "office_playbook_delete", "office_playbook_run"):
             await _office_action(ws, name, args)

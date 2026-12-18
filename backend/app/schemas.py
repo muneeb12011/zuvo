@@ -243,6 +243,7 @@ HUD_ACTIONS = Literal[
     "office_get",
     "automations_get",
     "relab_ui_open",
+    "relab_ui_load",
     "relab_ui_browser",
     "autopilot_set",
     "autopilot_run_now",

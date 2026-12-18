@@ -331,6 +331,10 @@ function oaChange(e: Event) {
 }
 
 /* The reverse engineering lab's own screen (relab_ui.py): palimpsest's web UI in a full page, or the browser. */
+function oaLabPicker(): ((k: "files" | "folder") => Promise<string[]>) | undefined {
+  return (window as unknown as { hud?: { pickPaths?: (k: "files" | "folder") => Promise<string[]> } }).hud?.pickPaths;
+}
+
 function oaLabSheet(): HTMLElement {
   let sheet = document.getElementById("labSheet");
   if (sheet) return sheet;
@@ -344,22 +348,46 @@ function oaLabSheet(): HTMLElement {
   <span class="oa-eyebrow"><i aria-hidden="true"></i>Reverse engineering lab</span>
   <b>palimpsest</b><span class="oa-lab-url" data-lab-url></span>
   <span class="zp-spacer"></span>
-  <button type="button" data-act="lab-browser">Open in browser</button>
-  <button type="button" data-act="lab-close" class="zp-close">Close</button>
+  ${oaLabPicker() ? `<button type="button" data-act="lab-pick" class="zp-primary">Open a program</button>` : ""}
+  <button type="button" data-act="lab-browser" class="oa-lab-wide">Open in browser</button>
+  <button type="button" data-act="lab-close" class="zp-close" aria-label="Close the lab">Close</button>
 </div>
-<div class="oa-lab-stage" data-lab-stage><div class="oa-lab-wait"><i aria-hidden="true"></i><b>Starting the lab…</b><span>Drag a program onto it once it opens.</span></div></div>`;
+<div class="oa-lab-note" data-lab-note hidden></div>
+<div class="oa-lab-stage" data-lab-stage><div class="oa-lab-wait"><i aria-hidden="true"></i><b>Starting the lab…</b><span>Loading the programs you had open last time.</span></div></div>`;
   document.body.appendChild(sheet);
   sheet.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (b?.dataset.act === "lab-close") oaLabClose();
     if (b?.dataset.act === "lab-browser") oaAct("relab_ui_browser");
+    if (b?.dataset.act === "lab-pick") void oaLabPick(b);
   });
+  sheet.addEventListener("keydown", (e) => { if (e.key === "Escape") oaLabClose(); });
   return sheet;
+}
+
+async function oaLabPick(b: HTMLButtonElement) {
+  const pick = oaLabPicker();
+  if (!pick) return;
+  const paths = (await pick("files")).slice(0, 8);
+  if (!paths.length) return;
+  b.disabled = true;
+  b.textContent = "Opening…";
+  oaLabNote(`Analysing ${paths.length === 1 ? paths[0].split(/[\\/]/).pop() : `${paths.length} programs`}… big programs take a minute.`);
+  oaAct("relab_ui_load", { paths });
+}
+
+function oaLabNote(text: string, bad = false) {
+  const note = document.querySelector<HTMLElement>("#labSheet [data-lab-note]");
+  if (!note) return;
+  note.hidden = !text;
+  note.classList.toggle("bad", bad);
+  note.textContent = text;
 }
 
 function oaLabOpen() {
   const sheet = oaLabSheet();
   sheet.hidden = false;
+  sheet.querySelector<HTMLButtonElement>('[data-act="lab-close"]')?.focus();
   const stage = sheet.querySelector<HTMLElement>("[data-lab-stage]");
   if (stage && !stage.querySelector("iframe")) oaAct("relab_ui_open");
 }
@@ -373,17 +401,26 @@ function oaLabShow(m: any) {
   if (m.browser) return;  // it opened in the browser; nothing to show here
   const sheet = oaLabSheet();
   sheet.hidden = false;
+  const pickBtn = sheet.querySelector<HTMLButtonElement>('[data-act="lab-pick"]');
+  if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = "Open a program"; }
   const stage = sheet.querySelector<HTMLElement>("[data-lab-stage]");
   if (!stage) return;
   const url = String(m.url || "");
   if (m.error || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)) {
+    oaLabNote("");
     stage.innerHTML = `<div class="oa-lab-wait bad"><b>The lab didn't open.</b><span>${oaEsc(m.error || "No address came back.")}</span></div>`;
     return;
   }
+  const errs: string[] = Array.isArray(m.errors) ? m.errors : [];
+  const loaded: string[] = Array.isArray(m.loaded) ? m.loaded : [];
+  if (errs.length) oaLabNote(errs.join(" · "), true);
+  else if (loaded.length) oaLabNote(`Opened ${loaded.join(", ")}.`);
+  else if (m.count === 0) oaLabNote(`Nothing is loaded yet. ${oaLabPicker() ? "Click Open a program, or" : "Drag a program onto the lab, or"} tell Zuvo "open notepad.exe in the lab".`);
+  else oaLabNote("");
   const label = sheet.querySelector("[data-lab-url]");
   if (label) label.textContent = url.replace(/^http:\/\//, "").replace(/\/$/, "");
   const old = stage.querySelector("iframe");
-  if (old && old.getAttribute("src") === url) return;
+  if (old && old.getAttribute("src") === url && !m.reload) return;
   stage.innerHTML = "";
   const f = document.createElement("iframe");
   f.title = "palimpsest";
