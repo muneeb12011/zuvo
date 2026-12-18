@@ -335,10 +335,41 @@ def _systems() -> list[dict]:
     return [{k: s[k] for k in keep} for s in automations.systems()]
 
 
+def _ledger() -> dict:
+    """Today at a glance (ledger.py, the same as the PC's Today tab), trimmed for the phone."""
+    from . import ledger
+
+    d = ledger.today()
+    m = d["money"]
+    return {"done_count": d["done_count"], "saved_minutes": d["saved_minutes"], "saved_worth": d["saved_worth"],
+            "symbol": m.get("symbol", "Rs"), "waiting": [w["text"] for w in d["waiting"]][:6],
+            "done": [{"goal": r["goal"], "when": r["when"], "failed": r["failed"]} for r in d["done"][:6]],
+            "best": (d["learned"].get("best") or {}).get("name", ""), "best_speed": (d["learned"].get("best") or {}).get("speed", "")}
+
+
+def _khata() -> dict:
+    from . import khata
+
+    rows = khata.owed()
+    now = time.time()
+    return {"total": khata.money(khata.total_owed()), "count": len(rows),
+            "people": [{"name": r["name"], "owed": khata.money(r["owed"]),
+                        "days": int((now - r["since"]) // 86400) if r["since"] else 0} for r in rows[:8]]}
+
+
+def _skills() -> list[dict]:
+    from . import skills
+
+    out = [{"name": s["name"], "speed": s["speed"], "runs": s["runs"], "params": [p.get("name", "") for p in s["params"]]}
+           for s in skills.public_list()]
+    return sorted(out, key=lambda s: -s["runs"])[:12]
+
+
 def overview() -> dict:
     out: dict = {"pc": pc_status()}
     for key, fn in (("today", _today), ("money", _money), ("drafts", _drafts), ("autopilot", _autopilot),
-                    ("unfinished", _unfinished), ("office", _office_runs), ("systems", _systems)):
+                    ("unfinished", _unfinished), ("office", _office_runs), ("systems", _systems),
+                    ("ledger", _ledger), ("khata", _khata), ("skills", _skills)):
         try:
             out[key] = fn()
         except Exception:
@@ -393,6 +424,23 @@ def phone(msg: dict, who: str = "Phone") -> dict:
 
             continuity.set_status(str(msg.get("id") or "")[:40], "dropped")
             res["unfinished"] = _unfinished()
+        elif op in ("khata_add", "khata_undo"):
+            # Writing in the shop's own udhaar book from the phone: no money moves, and "Undo" takes it back.
+            from . import khata
+
+            name = str(msg.get("name") or "").strip()[:60]
+            if op == "khata_add":
+                kind = "got" if msg.get("kind") == "got" else "gave"
+                if not name or not str(msg.get("amount") or "").strip():
+                    raise ValueError("Write a name and an amount.")
+                r = khata.add(name, str(msg.get("amount"))[:30], kind, f"from {who}")
+                res["text"] = (f"Wrote {khata.money(khata.amount(str(msg.get('amount'))))} "
+                               f"{'udhaar for' if kind == 'gave' else 'paid by'} {r['name']}. "
+                               f"{r['name']} now owes {khata.money(r['balance'])}.")
+            else:
+                res["text"] = khata.undo_last(name)
+            logger.info("khata %s from %s", op, who)
+            res["khata"] = _khata()
         elif op == "away":
             res["away"] = away_check()
         elif op == "pc_alerts":

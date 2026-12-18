@@ -249,6 +249,10 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - Identity: "Nova" -> "Zuvo" in the talk avatar, README for users (EN + Roman Urdu), the old README in
     docs/engineering/OVERVIEW.md, tools/tidy-root.ps1 moves the loose root files into docs/ and archive/.
   - Tests: test_wa_remote.py (9), office page counts 12 systems.
+  - Phone app Home: "Aaj ka hisaab" card (ledger: jobs done, time saved, worth, failed jobs marked), Khata card
+    (who owes, Remind via the PC with approval, Gave/Got written straight from the phone: phone_extra ops khata_add /
+    khata_undo, no AI), "Your skills" tiles (one tap runs, speed badge), quick chips "Aaj ka hisaab" / udhaar, a Today
+    home-screen shortcut, and tabs leave room for the approval sheet (--sheet-h) so it never hides the chat box.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

@@ -570,8 +570,10 @@ function submitText(text: string) {
 
 function renderQuick() {
   const ideas = [
+    "Aaj ka hisaab",
     "What's on my screen?",
     "What's unread in my inbox?",
+    "Kis kis ka udhaar baqi hai?",
     "What's on my calendar today?",
     "Lock my PC",
     "Mute my PC",
@@ -1039,6 +1041,7 @@ function renderApprovals() {
     const key = el.dataset.id || el.dataset.proof || "";
     if (key && !cardsShown.has(key)) { cardsShown.add(key); el.classList.add("new"); }
   }
+  sheetSpace();
   clearInterval(approvalTimer);
   if (items.length) {
     approvalTimer = window.setInterval(() => {
@@ -1059,6 +1062,16 @@ function renderApprovals() {
     badge.classList.add("bump");
   }
   try { (navigator as unknown as { setAppBadge?: (n: number) => Promise<void> }).setAppBadge?.(items.length).catch(() => undefined); } catch { /* unsupported */ }
+}
+
+/** The approval sheet floats over the tabs: give every tab that much room at the bottom, so the chat box and the
+ *  last card are never hidden under it. */
+let sheetObs: ResizeObserver | null = null;
+function sheetSpace() {
+  const box = $("approvals");
+  const set = () => document.documentElement.style.setProperty("--sheet-h", box.children.length ? `${Math.ceil(box.getBoundingClientRect().height) + 10}px` : "0px");
+  if (!sheetObs && "ResizeObserver" in window) { sheetObs = new ResizeObserver(set); sheetObs.observe(box); }
+  set();
 }
 
 function answer(id: string, approved: boolean) {
@@ -1594,6 +1607,9 @@ interface OfficeView {
   unfinished?: OfficeTask[] | null;
   office?: { bank?: { id: string; when: string; file: string; in: string; out: string; matched: number; problems: number }; payroll?: { id: string; month: string; when: string; people: number; net: string; closed: boolean } } | null;
   systems?: OfficeSystem[] | null;
+  ledger?: { done_count: number; saved_minutes: number; saved_worth: string; symbol: string; waiting: string[]; done: { goal: string; when: string; failed: boolean }[]; best: string; best_speed: string } | null;
+  khata?: { total: string; count: number; people: { name: string; owed: string; days: number }[] } | null;
+  skills?: { name: string; speed: string; runs: number; params: string[] }[] | null;
 }
 interface OfficeSystem { id: string; title: string; group: string; state: string; status: string; setup: string; setup_say: string; starts: { label: string; say: string }[] }
 let officeOpenSys = "";
@@ -1602,6 +1618,7 @@ const O: { view: OfficeView; loadedAt: number; diaryWhen: string; diaryText: str
   view: {}, loadedAt: 0, diaryWhen: "", diaryText: "", away: null, fixing: false, editing: new Set(), pcAlerts: store.get("pcalerts") !== "0",
 };
 let homeTimer = 0;
+const K = { name: "", amount: "", open: false, lastName: "" };
 let seenSaved = 0;
 
 function markSeen() {
@@ -1629,6 +1646,8 @@ function onOffice(m: OfficeView & { op: string; error?: string; text?: string; w
   if (m.drafts) O.view.drafts = m.drafts;
   if (m.autopilot) O.view.autopilot = m.autopilot;
   if (m.unfinished) O.view.unfinished = m.unfinished;
+  if (m.khata) O.view.khata = m.khata;
+  if ((m.op === "khata_add" || m.op === "khata_undo") && m.text && !m.error) toast(m.text);
   if (m.op === "diary" && typeof m.text === "string") { O.diaryText = m.text; }
   if (m.away) { O.away = m.away; O.fixing = false; renderAway(); }
   if (m.away_fix) {
@@ -1779,6 +1798,31 @@ function renderHome() {
     box.append(c);
   }
 
+  // Today: what Zuvo did, time saved (ledger.py, the PC's Today tab)
+  const lg = v.ledger;
+  if (lg) {
+    const { card, body } = homeCard("Aaj ka hisaab", "✓");
+    card.classList.add("today");
+    const hrs = lg.saved_minutes >= 60 ? `${Math.floor(lg.saved_minutes / 60)} h ${lg.saved_minutes % 60} m` : `${lg.saved_minutes} min`;
+    const g = h("div", "stats");
+    g.append(stat(lg.done_count === 1 ? "Job done" : "Jobs done", String(lg.done_count), lg.done_count ? "ok" : ""),
+      stat("Time saved", lg.saved_minutes ? hrs : "–"),
+      lg.saved_worth ? stat("Worth", `${lg.symbol} ${Number(lg.saved_worth).toLocaleString()}`, "ok") : stat("Waiting", String(lg.waiting.length), lg.waiting.length ? "warn" : ""));
+    body.append(g);
+    if (lg.done.length) {
+      const ul = h("ul", "doneList");
+      lg.done.slice(0, 5).forEach((r) => {
+        const li = h("li", r.failed ? "bad" : "");
+        li.append(h("span", "dmark", r.failed ? "✕" : "✓"), h("span", "dgoal", r.goal), h("span", "dwhen", r.when));
+        ul.append(li);
+      });
+      body.append(ul);
+    } else body.append(h("p", "hint", "Nothing finished yet today. Jobs Zuvo finishes show up here."));
+    if (lg.waiting.length) body.append(h("p", "hint warnText", "Waiting for you: " + lg.waiting.join(" · ")));
+    if (lg.best) body.append(h("p", "hint", `Fastest learned task: ${lg.best} (${lg.best_speed})`));
+    box.append(card);
+  }
+
   // WhatsApp drafts
   const drafts = (v.drafts || []).filter((d) => d.text || d.problem);
   if (drafts.length) {
@@ -1844,6 +1888,68 @@ function renderHome() {
       });
     }
     if (!mo.sales && !mo.overdue.length) body.append(h("p", "hint", "No sales recorded this month yet. Invoices Zuvo makes are added by themselves."));
+    box.append(card);
+  }
+
+  // Khata: udhaar book, written straight from the phone (no AI needed), reminders go through the PC with approval
+  const kh = v.khata;
+  if (kh) {
+    const { card, body } = homeCard("Khata (udhaar)", "📒", kh.count ? h("span", "count", String(kh.count)) : undefined);
+    card.classList.add("khata");
+    if (kh.count) {
+      const tot = h("div", "khTotal");
+      tot.append(h("b", "", kh.total), h("span", "", `owed by ${kh.count} ${kh.count === 1 ? "person" : "people"}`));
+      body.append(tot);
+      kh.people.forEach((p) => {
+        const r = h("div", "line");
+        r.append(h("span", "", p.name), h("span", "hint", `${p.owed}${p.days ? ` · ${p.days} d` : ""}`));
+        r.append(button("Remind", "ghost small", () => askPC(`Write a polite WhatsApp payment reminder to ${p.name} for the khata balance with khata_remind, then send it with whatsapp_send after I approve.`)));
+        body.append(r);
+      });
+    } else body.append(h("p", "hint", "Nobody owes you. Write udhaar here, or say \"Ali ke 5000 likh do\"."));
+    const f = h("form", "khForm") as HTMLFormElement;
+    const nm = h("input") as HTMLInputElement;
+    nm.placeholder = "Name"; nm.maxLength = 60; nm.value = K.name; nm.autocomplete = "off";
+    nm.setAttribute("list", "khPeople");
+    const dl = h("datalist"); dl.id = "khPeople";
+    kh.people.forEach((p) => { const o = h("option"); o.value = p.name; dl.append(o); });
+    const am = h("input") as HTMLInputElement;
+    am.placeholder = "Amount (5k)"; am.maxLength = 30; am.value = K.amount; am.inputMode = "text";
+    nm.addEventListener("input", () => { K.name = nm.value; });
+    am.addEventListener("input", () => { K.amount = am.value; });
+    nm.addEventListener("focus", () => O.editing.add("khata"));
+    am.addEventListener("focus", () => O.editing.add("khata"));
+    [nm, am].forEach((i) => i.addEventListener("blur", () => setTimeout(() => O.editing.delete("khata"), 400)));
+    const write = (kind: "gave" | "got") => {
+      const name = nm.value.trim(), amount = am.value.trim();
+      if (!name || !amount) { toast("Write a name and an amount.", true); return; }
+      if (!officeLoad("khata_add", { name, amount, kind })) { toast("Not connected to your PC.", true); return; }
+      K.lastName = name; K.name = ""; K.amount = ""; O.editing.delete("khata");
+      vibrate(15);
+    };
+    const row = h("div", "row");
+    row.append(button("Gave udhaar", "btn small", () => write("gave")), button("Got paid", "ghost small good", () => write("got")));
+    if (K.lastName) row.append(button("Undo", "ghost small", () => { officeLoad("khata_undo", { name: K.lastName }); K.lastName = ""; }));
+    f.append(nm, dl, am, row);
+    f.addEventListener("submit", (e) => { e.preventDefault(); write("gave"); });
+    body.append(f);
+    box.append(card);
+  }
+
+  // Skills taught on the PC: one tap runs them (with their speed badge)
+  const sk = v.skills || [];
+  if (sk.length) {
+    const { card, body } = homeCard("Your skills", "⚡", h("span", "count", String(sk.length)));
+    const grid = h("div", "skillGrid");
+    sk.forEach((x) => {
+      const b = h("button", "skillTile") as HTMLButtonElement;
+      b.type = "button";
+      b.append(h("b", "", x.name), h("span", "", x.speed || (x.runs ? `${x.runs} run${x.runs === 1 ? "" : "s"}` : "Not run yet")));
+      b.addEventListener("click", () => askPC(`Run my skill "${x.name}"` + (x.params.length ? ` (ask me for ${x.params.join(", ")})` : "") + "."));
+      grid.append(b);
+    });
+    body.append(grid);
+    body.append(h("p", "hint", "Teach a new one on the PC: say \"mujhe dikhao\" or \"watch me\"."));
     box.append(card);
   }
 

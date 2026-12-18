@@ -150,6 +150,42 @@ const sentOf = (pred) => sockets[0].sent.filter(pred);
   await wait(5);
   check("a refusal is shown", /locked/.test(d.getElementById("toast").textContent));
 
+  // Home: today, khata (written straight from the phone), skills (one tap runs them), sheet never hides content.
+  click(d.querySelector('#tabs button[data-tab="home"]'));
+  await wait(5);
+  sock.emit({ type: "office", op: "overview", pc: { name: "PC", zuvo_since: 0, zuvo_since_text: "", boot: 0, battery: null, plugged: null },
+    ledger: { done_count: 2, saved_minutes: 75, saved_worth: "", symbol: "Rs", waiting: [], best: "", best_speed: "",
+      done: [{ goal: "Invoice for Bilal", when: "21:40", failed: false }, { goal: "Payroll", when: "16:20", failed: true }] },
+    khata: { total: "Rs 5,000", count: 1, people: [{ name: "Ali Traders", owed: "Rs 5,000", days: 3 }] },
+    skills: [{ name: "Daily sales report", speed: "48 s -> 6 s", runs: 3, params: [] }, { name: "Send price list", speed: "", runs: 0, params: ["customer"] }] });
+  await wait(5);
+  const today = d.querySelector("#homeCards .hcard.today");
+  check("Today card shows jobs and time saved", today && /2\s*Jobs done/.test(today.textContent) && /1 h 15 m/.test(today.textContent) && today.querySelectorAll(".doneList li").length === 2);
+  check("a failed job is marked", today.querySelector(".doneList li.bad") !== null);
+  const kh = d.querySelector("#homeCards .hcard.khata");
+  check("Khata card lists who owes", kh && /Rs 5,000/.test(kh.textContent) && /Ali Traders/.test(kh.textContent));
+  const [kn, ka] = kh.querySelectorAll(".khForm input");
+  kn.value = "Usman"; kn.dispatchEvent(new w.Event("input")); ka.value = "2k"; ka.dispatchEvent(new w.Event("input"));
+  click([...kh.querySelectorAll("button")].find((b) => b.textContent === "Gave udhaar"));
+  check("Gave udhaar writes in the khata directly", sentOf((m) => m.type === "office" && m.op === "khata_add" && m.name === "Usman" && m.amount === "2k" && m.kind === "gave").length === 1);
+  sock.emit({ type: "office", op: "khata_add", text: "Wrote Rs 2,000 udhaar for Usman. Usman now owes Rs 2,000.",
+    khata: { total: "Rs 7,000", count: 2, people: [{ name: "Ali Traders", owed: "Rs 5,000", days: 3 }, { name: "Usman", owed: "Rs 2,000", days: 0 }] } });
+  await wait(5);
+  check("the new balance shows with a toast", /Rs 7,000/.test(d.querySelector("#homeCards .hcard.khata").textContent) && /Usman now owes/.test(d.getElementById("toast").textContent));
+  click([...d.querySelectorAll("#homeCards .hcard.khata button")].find((b) => b.textContent === "Undo"));
+  check("Undo takes the last entry back", sentOf((m) => m.op === "khata_undo" && m.name === "Usman").length === 1);
+  click([...d.querySelectorAll("#homeCards .hcard.khata button")].find((b) => b.textContent === "Remind"));
+  check("Remind asks the PC (with approval)", sentOf((m) => m.type === "chat" && /khata_remind/.test(m.text) && /Ali Traders/.test(m.text)).length === 1);
+  click(d.querySelector('#tabs button[data-tab="home"]'));
+  await wait(5);
+  const tiles = d.querySelectorAll("#homeCards .skillTile");
+  check("skills show with their speed", tiles.length === 2 && /48 s -> 6 s/.test(tiles[0].textContent));
+  click(tiles[1]);
+  check("a skill runs by one tap, asking for its inputs", sentOf((m) => m.type === "chat" && /Run my skill "Send price list" \(ask me for customer\)/.test(m.text)).length === 1);
+  sock.emit({ type: "confirm", id: "cz", name: "whatsapp_send", reason: "Send it?", args: {} });
+  await wait(5);
+  check("the approval sheet reserves room at the bottom", /px/.test(d.documentElement.style.getPropertyValue("--sheet-h")));
+
   check("no runtime errors", errors.length === 0, errors.join("\n"));
   console.log(failures ? `\n${failures} PHONE APP CHECK(S) FAILED` : "\nALL PHONE APP CHECKS PASSED");
   process.exit(failures ? 1 : 0);

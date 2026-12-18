@@ -95,3 +95,21 @@ def test_plain_http_from_the_wifi_is_refused_without_https(monkeypatch):
     assert call("127.0.0.1") == 200
     monkeypatch.setenv("JARVIS_MOBILE_ALLOW_HTTP", "1")
     assert call("192.168.1.44") == 200
+
+
+def test_today_khata_and_skills_on_the_phone(tmp_path, monkeypatch):
+    from app import skills
+
+    monkeypatch.setattr(skills, "DB_PATH", tmp_path / "skills.db")
+    o = phone_extra.phone({"op": "overview"})
+    assert o["ledger"]["done_count"] == 0 and o["khata"] == {"total": "Rs 0", "count": 0, "people": []}
+    assert o["skills"] == []
+    r = phone_extra.phone({"op": "khata_add", "name": "Ali", "amount": "5k", "kind": "gave"}, "Phone (Pixel)")
+    assert "error" not in r and "Ali now owes Rs 5,000" in r["text"]
+    assert r["khata"]["count"] == 1 and r["khata"]["people"][0]["owed"] == "Rs 5,000"
+    r = phone_extra.phone({"op": "khata_add", "name": "ali", "amount": "2000", "kind": "got"})
+    assert r["khata"]["people"][0]["owed"] == "Rs 3,000"
+    r = phone_extra.phone({"op": "khata_undo", "name": "Ali"})
+    assert "Took back" in r["text"] and r["khata"]["people"][0]["owed"] == "Rs 5,000"
+    assert "error" in phone_extra.phone({"op": "khata_add", "name": "", "amount": "5"})
+    assert "error" in phone_extra.phone({"op": "khata_add", "name": "Ali", "amount": "lots"})
