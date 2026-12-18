@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,30 @@ class ScreenLease:
         self._label = ""
         self._since = 0.0
         self._line: list[_Waiter] = []
+        self._watchers: list[Callable[[dict], None]] = []
+
+    # ------------------------------------------------------------ telling others
+
+    def watch(self, fn: Callable[[dict], None]) -> None:
+        """Call `fn(status())` whenever the screen changes hands or becomes free.
+
+        This is what keeps the person informed: the HUD shows "Zuvo is using your screen" from the moment any
+        agent (your request, a background job, a team helper, a compiled shortcut) takes the mouse and keyboard
+        until it gives them back, whatever path the work came through."""
+        if fn not in self._watchers:
+            self._watchers.append(fn)
+
+    def unwatch(self, fn: Callable[[dict], None]) -> None:
+        if fn in self._watchers:
+            self._watchers.remove(fn)
+
+    def _changed(self) -> None:
+        now = self.status()
+        for fn in list(self._watchers):
+            try:
+                fn(now)
+            except Exception:  # a broken listener must never block the screen
+                logger.debug("screen watcher failed", exc_info=True)
 
     # ------------------------------------------------------------ looking
 
@@ -102,6 +127,7 @@ class ScreenLease:
             self._grant(nxt.owner, nxt.label)
             nxt.future.set_result(None)
             return
+        self._changed()  # nobody was waiting: the screen is free
 
     def reset(self) -> None:
         """Forget everything (tests, or a full restart of the agents)."""
@@ -109,11 +135,15 @@ class ScreenLease:
             if not w.future.done():
                 w.future.cancel()
         self._line.clear()
+        was = self._owner
         self._owner, self._label, self._since = None, "", 0.0
+        if was is not None:
+            self._changed()
 
     def _grant(self, owner: str, label: str) -> None:
         self._owner, self._label, self._since = owner, label, time.time()
         logger.debug("screen taken by %s", label)
+        self._changed()
 
 
 LEASE = ScreenLease()

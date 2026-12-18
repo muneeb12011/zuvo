@@ -208,6 +208,39 @@ function miniEnd() {
   miniRun.timer = 0;
 }
 
+// Who holds the mouse and keyboard right now (backend screen_lease.py, "screen" messages). The strip is shown from
+// the moment anything takes the screen (your request, a shortcut, a background job or a team helper) until it is
+// free again, even when the HUD was hidden to the tray: you always see that Zuvo is driving and can press Stop.
+// A HUD you had hidden goes back to hidden afterwards.
+const screenWork = { holder: "", hiddenBefore: false };
+function screenTitle(holder: string): string {
+  if (!holder || holder === "your request") return "Working on your screen";
+  return `Using your screen: ${holder}`;
+}
+function screenChanged(holder: string) {
+  const was = screenWork.holder;
+  screenWork.holder = holder;
+  if (holder) {
+    if (!was) {
+      screenWork.hiddenBefore = document.hidden;
+      bridge.show(); // shows without taking the keyboard focus (showInactive in main.ts)
+    }
+    el.miniTitle.textContent = screenTitle(holder);
+    miniBegin();
+    autoLayout("mini");
+    return;
+  }
+  if (!was) return;
+  if (!busy) {
+    miniEnd();
+    autoLayout("panel");
+  }
+  if (screenWork.hiddenBefore) {
+    screenWork.hiddenBefore = false;
+    bridge.hide();
+  }
+}
+
 bridge.onLayout((l) => {
   layout = l;
   if (l !== "mini") userLayout = l;
@@ -1965,15 +1998,21 @@ function handle(m: any) {
       void applyWake(prefs.get("wake", defaultWake) && m.stt !== "none");
       setBusy(Boolean(m.busy));
       setState(m.busy ? "thinking" : "idle", m.busy ? "Still working on your last request" : "Ready");
+      if (m.screen && typeof m.screen.holder === "string") screenChanged(m.screen.holder);
       break;
     }
+    case "screen":
+      screenChanged(typeof m.holder === "string" ? m.holder : "");
+      break;
     case "state":
       if (m.state === "thinking") { setBusy(true); if (!speaking) setState("thinking", "Thinking"); }
-      else if (m.state === "executing") { setState("executing"); el.miniTitle.textContent = "Working on your screen"; miniBegin(); autoLayout("mini"); }
+      else if (m.state === "executing") { setState("executing"); el.miniTitle.textContent = screenTitle(screenWork.holder); miniBegin(); autoLayout("mini"); }
       else if (m.state === "idle") {
         setBusy(false);
-        miniEnd();
-        autoLayout("panel");
+        if (!screenWork.holder) { // a helper may still be on the screen: keep its strip up until it lets go
+          miniEnd();
+          autoLayout("panel");
+        }
         if (!speaking && state !== "listening") setState("idle");
       }
       break;

@@ -174,6 +174,22 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - Limit: Linux AppImages of 4.0.0-beta.2 (2 downloads) still have the old hotpatch.py, which tries to write into
     the read-only image and fails, so they can't take ANY patch until they install a newer AppImage. Macs of beta.2
     take patches only if Zuvo.app is writable (dragged into Applications, not run from the disk image).
+- 2026-12-18: review in the project thread ("Zuvo review: how to stand out"): Zuvo stays an all-rounder with strong
+  sections (task automation, reverse engineering, guide/mentor, office, small business). Step 1 "feel fast and
+  reliable", patch 9 (not yet shipped):
+  - Working signal: screen_lease.py tells watchers whenever the mouse and keyboard change hands; main._watch_screen
+    broadcasts {"type": "screen", holder, ...} and hello carries it. renderer.ts screenChanged() shows the strip from
+    the moment ANY path takes the screen (your request, shortcut, background job, team helper), brings the HUD back
+    when it was hidden to the tray (the cause of "sometimes I don't see it"), and hides it again afterwards.
+  - No clicks on a stale screen: tools/screen.py marks the screen unseen after a chained action; click_element then
+    checks with uia.element_at that the same control is still there (stale_target) and refuses otherwise, which stops
+    the chain and makes the agent look again.
+  - Smaller prompts: agent._prepared_history sends only the newest screen's numbered-control list (older lists are out
+    of date); about 80% less text on the last step of a 10-step screen task.
+  - Auto-learn: procedures.auto_learn_ready (same route finished twice) -> Agent._auto_learn -> skills.auto_learn_last
+    saves the screen task as a skill (source "auto", never replaces your own skill, skips password steps) and says
+    "Learned '...'"; Settings > Skills tags it "learned by itself".
+  - Tests: test_screen_presence.py (8), test_auto_learn.py (6), ui-test/screen.test.js (14).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

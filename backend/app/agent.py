@@ -22,6 +22,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -67,6 +68,7 @@ from . import (
     screen_lease,
     skills,
     standing_prefs,
+    tasks,
     taskstate,
     tools,
     toolsets,
@@ -558,7 +560,10 @@ class Agent:
                 rec = await asyncio.get_running_loop().run_in_executor(
                     self._io_pool, procedures.record, text, list(self._actions_log), finished, self._task.step,
                     (self._proc or {}).get("id", ""))
-                if self.persist and procedures.skill_offer(rec):
+                screen_steps = sum(1 for st in steps if st.get("kind") in skills.SCREEN_KINDS)
+                if self.persist and self.allow_gui and screen_steps >= 2 and procedures.auto_learn_ready(rec):
+                    self._auto_learn(rec, skills.last_task(), self.trace.total_s)
+                elif self.persist and procedures.skill_offer(rec):
                     procedures.mark_offered(rec["id"])
                     await self.emit({"type": "notice", "level": "info", "text": (
                         "I've done this the same way three times now. Say 'save that as a skill' and next time it "
@@ -568,6 +573,31 @@ class Agent:
         self._finish_learning(status)
         self._compact_history()
         await self.emit({"type": "state", "state": "idle"})
+
+    def _auto_learn(self, rec: dict, task: dict, took_s: float) -> None:
+        """The same screen task finished the same way twice: save it as a skill in the background (one model call
+        names it and finds what changes), then say so. Next time run_skill replays it in seconds with no model call
+        per click, and stops at the first step that doesn't match so the agent finishes the rest."""
+
+        async def learn() -> None:
+            loop = asyncio.get_running_loop()
+            try:
+                skill = await loop.run_in_executor(self._io_pool, skills.auto_learn_last, self.brain, task)
+            except Exception:
+                logger.debug("auto-learn failed", exc_info=True)
+                return
+            if skill is None:
+                return
+            await loop.run_in_executor(self._io_pool, procedures.mark_learned, rec["id"], skill.name)
+            needs = ", ".join(p["name"] for p in skill.params)
+            await self.emit({"type": "notice", "level": "info", "skill_learned": skill.name, "text": (
+                f"Learned '{skill.name}'. It took {took_s:.0f} s this time; next time I'll replay it in seconds"
+                + (f" (I'll just need: {needs})" if needs else "") + ". Settings > Skills to see or remove it.")})
+            hook = self.hooks.get("skills_changed")
+            if hook is not None:  # Settings > Skills shows it at once (main._hook_skills_changed)
+                await hook({})
+
+        tasks.spawn(learn(), name="auto-learn skill")
 
     async def _meter_done(self) -> None:
         """The request's final meter, with today's totals (SPEED-ENGINE.md)."""
@@ -1727,12 +1757,19 @@ class Agent:
         last_img = max((i for i, m in enumerate(msgs) if m.get("image_b64") and not m.get("attached")), default=-1)
         attached = [i for i, m in enumerate(msgs) if m.get("image_b64") and m.get("attached")]
         keep_attached = set(attached[-MAX_ATTACHED_PICTURES:])
+        # Numbered controls: only the newest screen's list is sent. Older lists point at controls that may have moved
+        # or gone, so they cost tokens on every step (a 15-step screen task resent ~15 lists) and invite stale clicks.
+        listed = [i for i, m in enumerate(msgs) if _CONTROL_LINE.search(_body(m))]
+        newest_list = listed[-1] if listed else -1
         out = []
         for i, m in enumerate(msgs):
             if m.get("image_b64") and m.get("attached") and i not in keep_attached:
                 m = {**m, "image_b64": None, "text": m["text"] + " (older picture removed)"}
             elif m.get("image_b64") and not m.get("attached") and i != last_img:
                 m = {**m, "image_b64": None, "text": m["text"] + " (older screenshot removed)"}
+            if i in listed and i != newest_list:
+                key = "content" if m["role"] == "tool" else "text"
+                m = {**m, key: _drop_control_lines(str(m.get(key, "")))}
             out.append(m)
         return out
 
@@ -1745,6 +1782,20 @@ class Agent:
                 m["content"] = m["content"][:MAX_TOOL_TEXT_IN_HISTORY] + " ...(truncated)"
         if len(self.history) > MAX_HISTORY_MESSAGES * 2:
             self.history = self.history[-MAX_HISTORY_MESSAGES:]
+
+
+_CONTROL_LINE = re.compile(r"^\[\d+\] ", re.M)  # "[12] Button 'Save' at (300,200)" in a screenshot's text
+
+
+def _body(m: dict) -> str:
+    return str(m.get("content", "") if m.get("role") == "tool" else m.get("text", ""))
+
+
+def _drop_control_lines(text: str) -> str:
+    """An older screenshot's text without its numbered-control list (what happened stays; the ids are out of date)."""
+    kept = [ln for ln in text.splitlines() if not _CONTROL_LINE.match(ln)]
+    dropped = len(text.splitlines()) - len(kept)
+    return "\n".join(kept) + f"\n({dropped} numbered controls of this older screen removed: use the newest screenshot)"
 
 
 def _look() -> ToolResult | None:

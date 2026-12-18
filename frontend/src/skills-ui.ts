@@ -162,7 +162,7 @@ function renderSkills(state?: SkState) {
     const title = document.createElement("div");
     title.className = "skTitle";
     title.appendChild(skText("strong", s.name));
-    title.appendChild(skText("span", s.source === "run" ? "from a task" : "shown once", "tag"));
+    title.appendChild(skText("span", s.source === "run" ? "from a task" : s.source === "auto" ? "learned by itself" : "shown once", "tag"));
     head.appendChild(title);
     const actions = document.createElement("div");
     actions.className = "skActions";

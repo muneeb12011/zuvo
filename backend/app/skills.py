@@ -797,6 +797,33 @@ def save_last_task(brain, name: str = "", description: str = "") -> Skill:
     return skill
 
 
+SCREEN_KINDS = ("click", "type", "keys", "scroll", "drag")
+
+
+def auto_learn_last(brain, task: dict | None = None) -> Skill | None:
+    """Save the task that just finished as a skill by itself (procedures.auto_learn_ready said it was done the same way
+    twice). Only screen tasks: tool-only tasks are compiled by compiler.py instead. Never replaces a skill you made: a
+    name that is taken, or a skill with the same steps, means nothing new is saved. Returns the new skill or None."""
+    lt = task if task is not None else last_task()
+    steps = list(lt.get("steps") or [])
+    if sum(1 for s in steps if s.get("kind") in SCREEN_KINDS) < 2:
+        return None
+    if any(s.get("kind") == "secret" for s in steps):
+        return None  # a password step: only a skill you save yourself, never one learned silently
+    try:
+        if any(k.steps == steps for k in all_skills()):
+            return None
+    except Exception:
+        return None
+    info = generalize(brain, steps, lt.get("goal", ""))
+    try:
+        skill = save(info["name"], templatize(steps, info["params"]), info["description"], info["params"],
+                     source="auto", goal=lt.get("goal", ""), replace=False)
+    except SkillError:
+        return None
+    return skill
+
+
 def save_demo(brain, events: list[dict], name: str = "", goal: str = "") -> Skill:
     steps = compile_demo(events)
     if not any(s["kind"] in ("click", "type", "keys", "scroll") for s in steps):

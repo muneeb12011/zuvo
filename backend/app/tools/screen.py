@@ -111,6 +111,7 @@ def _front() -> None:
 
 def _observe(note: str = "", monitor: int = 1, mark: bool = True) -> ToolResult:
     if STATE.get("deferred"):
+        STATE["acted_since_look"] = True  # the numbered controls may have moved: click_element re-checks them
         time.sleep(0.12)  # a short settle so the next chained action lands on the updated UI
         return ToolResult(f"{note} (Screen shown after the last action of this turn.)".strip())
     time.sleep(0.35)  # let the UI settle after an action
@@ -150,6 +151,7 @@ def _observe(note: str = "", monitor: int = 1, mark: bool = True) -> ToolResult:
                 lines.append(f"[{el.id}] {el.control_type} '{el.name}' at ({cx},{cy})")
     STATE["frame"] = frame
     STATE["elements"] = elements
+    STATE["acted_since_look"] = False
     title = uia.foreground_title()
     header = [note] if note else []
     header.append(
@@ -267,6 +269,27 @@ def hit_point(el, view: tuple | None = None, at=None) -> tuple[int, int, str]:
                     "Close or scroll it out of the way, then take a new screenshot.")
 
 
+def _norm(text: str) -> str:
+    return " ".join((text or "").lower().split())
+
+
+def stale_target(was, now) -> str:
+    """Why a numbered control from the last screenshot is no longer what sits at its place ('' = still there, or
+    unknown). Only a clear mismatch refuses: no UI Automation answer, pixel-only targets and unnamed controls pass, and
+    a control's own text inside it (a Text child of a Button) counts as the same control."""
+    if now is None or getattr(was, "control_type", "") in ("SeenText", "SeenIcon"):
+        return ""
+    if was.aid and now.aid:
+        same = was.aid == now.aid
+    else:
+        a, b = _norm(was.name), _norm(now.name)
+        same = not a or not b or a == b or a in b or b in a
+    if same:
+        return ""
+    return (f"Not clicked: the screen changed after the previous action. [{was.id}] '{was.name}' is no longer there "
+            f"(now '{now.name or now.control_type}'). Look at the new screenshot and pick the control again.")
+
+
 def _element_point(el, kind: str = "click_element") -> tuple[int, int]:
     """A numbered control's point (already desktop pixels), checked like a click."""
     f = STATE.get("frame")
@@ -336,6 +359,13 @@ def click_element(id: int, button: str = "left", double: bool = False) -> ToolRe
     match = next((e for e in STATE["elements"] if e.id == int(id)), None)
     if not match:
         return ToolResult(f"No element [{id}] in the latest screenshot. Take a new screenshot.", ok=False)
+    if STATE.get("acted_since_look"):
+        # An earlier action in this chain may have changed the page (a quiz moving to its next question, a dialog
+        # opening): the numbered controls are from the screenshot BEFORE it. Click only if the same control is still
+        # under that point, otherwise stop the chain so the agent looks again instead of clicking the wrong thing.
+        why = stale_target(match, uia.element_at(*match.center))
+        if why:
+            return ToolResult(why, ok=False)
     why = destructive_refusal(match.name) if match.control_type not in ("Edit", "Document", "ComboBox") else ""
     if why:
         return ToolResult(why, ok=False)

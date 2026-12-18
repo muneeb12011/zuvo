@@ -16,7 +16,7 @@ CLIENT -> SERVER (WebSocket)
 
 SERVER -> CLIENT
   hello, state, brain, narration, tool_call, tool_result, screenshot, plan,
-  confirm_request, confirm_closed, reply, reminder, notice, rejected, pong
+  confirm_request, confirm_closed, reply, reminder, notice, rejected, pong, screen
 """
 
 from __future__ import annotations
@@ -64,6 +64,7 @@ from . import (  # noqa: E402  # noqa: E402  # noqa: E402  (tool policy / lockdo
     policy,
     routines,
     scheduler,
+    screen_lease,
     screenmem,
     selfmodel,
     settings,
@@ -483,6 +484,7 @@ async def lifespan(_app: FastAPI):
     selfmodel.bind(agent)
     _watch_rejected_keys(asyncio.get_running_loop())
     _watch_ai_accounts(asyncio.get_running_loop())
+    _watch_screen(asyncio.get_running_loop())
     from . import hotpatch  # signed backend updates without a new installer (LAUNCH.md)
 
     # The program file was renamed Jarvis.exe -> Zuvo.exe in 4.0.0-beta.2: keep "Start with Windows" pointing at it.
@@ -799,6 +801,7 @@ async def agent_ws(websocket: WebSocket, token: str = ""):
             "type": "hello",
             "greeting": greeting,
             "busy": _safe(lambda: agent.busy, None, "busy"),
+            "screen": _safe(lambda: screen_lease.LEASE.status(), None, "screen"),
             "brains": _safe(lambda: agent.brain.status(), None, "brains"),
             "stt": _safe(lambda: voice.stt_engine_name(), None, "stt"),
             "language": config.LANGUAGE,
@@ -1337,6 +1340,21 @@ def _watch_rejected_keys(loop: asyncio.AbstractEventLoop) -> None:
             pass
 
     providers.set_key_alert(alert)
+
+
+def _watch_screen(loop: asyncio.AbstractEventLoop) -> None:
+    """Whoever takes the mouse and keyboard, every HUD shows it at once ("Zuvo is using your screen"), and the strip
+    goes away when the screen is free again (screen_lease.py). This covers every path that drives the screen: your
+    request, a compiled shortcut, a background job and team helpers, not only the main agent's "executing" step."""
+
+    def changed(now: dict) -> None:
+        payload = {"type": "screen", **now}
+        try:
+            loop.call_soon_threadsafe(lambda: tasks.spawn(hub.broadcast(payload), name="screen status"))
+        except RuntimeError:  # the loop is closing
+            pass
+
+    screen_lease.LEASE.watch(changed)
 
 
 async def _learn_prefs(ws: WebSocket, text: str) -> None:

@@ -207,6 +207,24 @@ def skill_offer(p: dict | None) -> bool:
     return bool(p and p.get("finished") and p.get("seen", 1) >= 3 and not p.get("offered"))
 
 
+AUTO_LEARN_AFTER = 2  # the same route finished this many times -> Zuvo saves it as a skill by itself
+
+
+def auto_learn_ready(p: dict | None) -> bool:
+    """A route finished the same way twice and not yet learned: save it as a skill without being asked."""
+    return bool(p and p.get("finished") and p.get("seen", 1) >= AUTO_LEARN_AFTER and not p.get("learned"))
+
+
+def mark_learned(pid: str, skill_name: str) -> None:
+    with _lock:
+        items = _load()
+        for p in items:
+            if p["id"] == pid:
+                p["learned"] = skill_name
+                p["offered"] = True  # no "say save that as a skill" offer for a route already learned
+        _save(items)
+
+
 def mark_offered(pid: str) -> None:
     with _lock:
         items = _load()
