@@ -456,7 +456,9 @@ def test_share_sheet_without_the_service_worker_just_opens_the_app(env):
     c = TestClient(mobile.mobile_app)
     r = c.post("/share-target", files={"files": ("bill.jpg", b"\xff\xd8x", "image/jpeg")}, headers=H, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/?shared=0"
-    man = json.loads((mobile.WEB_DIR / "manifest.webmanifest").read_text())
+    man = json.loads((mobile.WEB_DIR / "manifest.json").read_text())
+    assert c.get("/manifest.json", headers=H).headers["content-type"].startswith("application/manifest+json")
+    assert 'href="manifest.json"' in (mobile.WEB_DIR / "index.html").read_text()
     st = man["share_target"]
     assert st["method"] == "POST" and st["enctype"] == "multipart/form-data" and st["action"] == "/share-target"
     assert "image/*" in st["params"]["files"][0]["accept"]

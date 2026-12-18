@@ -953,6 +953,9 @@ STATIC = {
     "app.css": "text/css",
     "sw.js": "text/javascript",
     "manifest.webmanifest": "application/manifest+json",
+    # The current manifest (share target with files, shortcuts). A .json name so hot patches can update it:
+    # installed copies only take .py/.json/.js/.css/.html/... from a patch, not .webmanifest.
+    "manifest.json": "application/manifest+json",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
     "icon-maskable.png": "image/png",
