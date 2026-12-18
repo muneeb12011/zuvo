@@ -141,3 +141,11 @@ backend/phone_tls/
 backend/logs/
 backend/data/
 release/
+
+# Maintainer-only notes and one-off scripts: kept on the PC, not published (tools/clean-repo.ps1)
+/archive/
+/docs/checklists/
+/ZUVO-WORKPLAN.md
+/publish-beta2.cmd
+/_github-templates/
+/ci-fail.txt
