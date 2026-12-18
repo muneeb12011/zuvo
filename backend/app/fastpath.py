@@ -29,6 +29,16 @@ _FOLDERS = {"downloads": "downloads", "download": "downloads", "documents": "doc
 _SITE = r"(?P<site>(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|pk|co|ai|dev|app|new|edu|gov|me|tv|uk|in)(?:/\S*)?)"
 
 PATTERNS: list[tuple[str, re.Pattern]] = [
+    # "Mujhe dikhao" teach mode: start watching the person do a task (show me once), in Urdu or English
+    ("teach", re.compile(r"^(?:mujhe dikhao|main dikhata hoo?n|main dikhati hoo?n|main (?:aap ko |tumhe |apko )?(?:sikhata|sikhati) hoo?n|"
+                         r"dekho main kaise karta hoo?n|dekho main karta hoo?n|dekho aur seekho|seekh lo|sikh lo|watch me(?: do (?:it|this))?|"
+                         r"let me show you(?: how)?|i'?ll show you(?: how)?)(?:\W+(?P<about>.{3,60}))?$", re.I)),
+    ("teachstop", re.compile(r"^(?:done|bas|bas karo|ho gaya|ho gya|khatam|ruk jao|stop watching|done showing|i'?m done|that'?s it)$", re.I)),
+    # Khata by voice: "Ali ke 5000 likh do" (udhaar given), "Ali ne 2000 de diye" (payment received)
+    ("khata_gave", re.compile(r"^(?P<name>[a-z][a-z .']{1,30}?) (?:ke|ka|ki|k) (?:khate (?:mein|me) )?(?P<amt>\d[\d,]*(?:\.\d+)?(?: ?(?:k|hazar|hazaar|lakh|lac))?)"
+                              r"(?: (?:rupay|rupaye|rupees|rs))?(?: (?:udhaa?r|udhar))? (?:likh do|likh lo|likho|likhdo|daal do|dal do|add kar do)$", re.I)),
+    ("khata_got", re.compile(r"^(?P<name>[a-z][a-z .']{1,30}?) ne (?P<amt>\d[\d,]*(?:\.\d+)?(?: ?(?:k|hazar|hazaar|lakh|lac))?)(?: (?:rupay|rupaye|rupees|rs))?"
+                             r" (?:de diye|dey diye|diye|diay|de diya|jama (?:karwa|kara) diye|wapas kar diye|wapas diye|paid|pay kar diye)$", re.I)),
     ("volume", re.compile(r"^(?:set |turn |put )?(?:the )?(?:volume|sound|awaz)(?: level)?(?: to| at)? (?P<n>\d{1,3})(?: ?%| percent)?$", re.I)),
     ("mute", re.compile(r"^(?:mute|unmute)(?: the)?(?: sound| volume| audio)?$", re.I)),
     ("folder", re.compile(r"^(?:open|show)(?: me)?(?: my| the)? (?P<f>downloads?|documents|docs|desktop|pictures|photos|music|videos)(?: folder)?$", re.I)),
@@ -77,15 +87,26 @@ def classify(text: str) -> tuple[str, dict] | None:
         if not m:
             continue
         slots = {k: (v or "").strip() for k, v in m.groupdict().items()}
-        if intent not in ("newtab",) and _MULTI.search(t):
+        if intent not in ("newtab",) and _MULTI.search(re.sub(r"(?<=\d),(?=\d)", "", t)):  # "5,000" is one number
             return None
         if intent == "app" and not _app_known(slots["app"]):
             return None
+        if intent == "teachstop" and not _recording():
+            return None  # "bas" / "done" only mean "stop watching" while Zuvo is watching
         if intent == "search" and re.search(r"\b(files?|folders?|downloads|documents|desktop|pc|computer|emails?|inbox|"
                                             r"drive|disk)\b", slots["q"], re.I):
             return None  # "search my files for X" is a file search, not the web
         return intent, slots
     return None
+
+
+def _recording() -> bool:
+    try:
+        from .tools.skill_tools import RECORDER
+
+        return bool(RECORDER.active)
+    except Exception:
+        return False
 
 
 def _step(tool: str, **args) -> dict:
@@ -102,7 +123,14 @@ def route(text: str) -> dict | None:
     intent, s = hit
     from . import standing_prefs, worldstate
 
-    if intent == "volume":
+    if intent == "teach":
+        steps = [_step("start_recording", about=s.get("about", ""))]
+    elif intent == "teachstop":
+        steps = [_step("stop_recording")]
+    elif intent in ("khata_gave", "khata_got"):
+        steps = [_step("khata", action="gave" if intent == "khata_gave" else "got", name=s["name"].strip().title(),
+                       amount=s["amt"])]
+    elif intent == "volume":
         steps = [_step("set_volume", percent=max(0, min(100, int(s["n"]))))]
     elif intent == "mute":
         steps = [_step("media_control", action="mute")]

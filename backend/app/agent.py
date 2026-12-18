@@ -643,6 +643,7 @@ class Agent:
             if skill is None:
                 return
             await loop.run_in_executor(self._io_pool, procedures.mark_learned, rec["id"], skill.name)
+            await loop.run_in_executor(self._io_pool, skills.set_first_seconds, skill.id, took_s)
             needs = ", ".join(p["name"] for p in skill.params)
             await self.emit({"type": "notice", "level": "info", "skill_learned": skill.name, "text": (
                 f"Learned '{skill.name}'. It took {took_s:.0f} s this time; next time I'll replay it in seconds"

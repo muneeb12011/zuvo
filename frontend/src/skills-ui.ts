@@ -29,6 +29,7 @@ interface SkView {
   last_error: string;
   seconds: number;
   when: string;
+  speed?: string; // "First time 48 s, now 6 s" (skills.speed_line)
 }
 
 interface SkState {
@@ -163,6 +164,7 @@ function renderSkills(state?: SkState) {
     title.className = "skTitle";
     title.appendChild(skText("strong", s.name));
     title.appendChild(skText("span", s.source === "run" ? "from a task" : s.source === "auto" ? "learned by itself" : "shown once", "tag"));
+    if (s.speed) title.appendChild(skText("span", s.speed, "tag skSpeed"));
     head.appendChild(title);
     const actions = document.createElement("div");
     actions.className = "skActions";

@@ -159,6 +159,8 @@ HUD_ACTIONS = Literal[
     "automation_idea_dismiss",
     "automation_ideas",
     "leads_export",
+    "ledger_get",
+    "ledger_rate",
     "set_headsup",
     "headsup_mute",
     "meeting_start",

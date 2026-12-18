@@ -98,11 +98,17 @@ def start_recording(name: str = "", about: str = "") -> ToolResult:
     err = RECORDER.start(name, about)
     if err:
         return ToolResult(err, ok=False)
-    return ToolResult(
-        "Watching now. Do the task the way you normally do; press Ctrl+Alt+R when you're done. "
-        "I don't keep anything you type into password boxes.",
-        ui={"type": "recording_changed"},
-    )
+    from .. import languages
+
+    if languages.reply_language() == "ur":  # "Mujhe dikhao" teach mode: like teaching a new employee
+        said = ("ٹھیک ہے، میں دیکھ رہا ہوں۔ جیسے آپ عام طور پر کرتے ہیں ویسے ہی کریں، اور بولتے بھی جائیں کہ کیا کر رہے ہیں۔ "
+                "ختم ہو تو \"بس\" کہیں یا Ctrl+Alt+R دبائیں۔ اگلی بار میں خود کروں گا اور صرف وہ پوچھوں گا جو بدلتا ہے "
+                "(نام، رقم)۔ پاس ورڈ میں کبھی محفوظ نہیں کرتا۔")
+    else:
+        said = ("Watching now. Do the task the way you normally do, and talk me through it if you like. Say 'done' or "
+                "press Ctrl+Alt+R when you're finished. Next time I'll do it myself and only ask what changes (a name, "
+                "an amount). I don't keep anything you type into password boxes.")
+    return ToolResult(said, ui={"type": "recording_changed"})
 
 
 @tool(

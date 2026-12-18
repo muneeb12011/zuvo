@@ -2072,3 +2072,4 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .ldh-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ldh-actions button { font-size: 12px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border-2); background: transparent; color: var(--text); cursor: pointer; }
 .ldh-actions button.ldh-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.skTitle .tag.skSpeed { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

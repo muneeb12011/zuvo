@@ -115,6 +115,11 @@ def _conn() -> sqlite3.Connection:
     c = sqlite3.connect(DB_PATH, timeout=5)
     c.row_factory = sqlite3.Row
     c.execute(_SCHEMA)
+    if "first_s" not in {r[1] for r in c.execute("PRAGMA table_info(skills)")}:
+        try:  # added in patch 14: how long the task took the first time, before it was learned (the speed badge)
+            c.execute("ALTER TABLE skills ADD COLUMN first_s REAL NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # another thread added it first
     return c
 
 
@@ -133,6 +138,7 @@ class Skill:
     last_error: str = ""
     seconds: float = 0.0
     created: float = 0.0
+    first_s: float = 0.0  # the task's time before it was learned; with `seconds` it makes "first 48 s, now 6 s"
 
     def public(self) -> dict:
         return {
@@ -146,6 +152,8 @@ class Skill:
             "fails": self.fails,
             "last_error": self.last_error,
             "seconds": round(self.seconds, 1),
+            "first_s": round(self.first_s, 1),
+            "speed": speed_line(self),
             "when": time.strftime("%d %b", time.localtime(self.created)) if self.created else "",
         }
 
@@ -165,6 +173,7 @@ def _row(r: sqlite3.Row) -> Skill:
         r["last_error"],
         r["seconds"],
         r["created"],
+        float(r["first_s"]) if "first_s" in r.keys() else 0.0,  # noqa: SIM118 - sqlite3.Row: `in` looks at values
     )
 
 
@@ -271,6 +280,19 @@ def save(
     skill = find(int(sid))
     assert skill is not None
     return skill
+
+
+def set_first_seconds(skill_id: int, seconds: float) -> None:
+    """Remember how long the task took before it was learned (the agent's run), for the speed badge."""
+    with _db_lock, _conn() as c:
+        c.execute("UPDATE skills SET first_s = ? WHERE id = ?", (round(max(0.0, float(seconds)), 1), int(skill_id)))
+
+
+def speed_line(s: Skill) -> str:
+    """'First time 48 s, now 6 s' once a learned skill has been replayed faster than it was first done."""
+    if s.first_s <= 0 or s.seconds <= 0 or s.runs <= 0 or s.seconds >= s.first_s:
+        return ""
+    return f"First time {s.first_s:.0f} s, now {max(1, round(s.seconds)):.0f} s"
 
 
 def delete(name_or_id: str | int) -> bool:
@@ -933,7 +955,9 @@ class Player:
                 return Outcome(False, i, total, text, i + 1, secs)
         secs = time.monotonic() - t0
         _mark_run(skill.id, True, "", secs)
-        return Outcome(True, total, total, f"Ran the skill '{skill.name}': {total} steps in {secs:.1f}s.", None, secs)
+        faster = f" The first time it took {skill.first_s:.0f}s." if 0 < secs < skill.first_s else ""
+        return Outcome(True, total, total, f"Ran the skill '{skill.name}': {total} steps in {secs:.1f}s.{faster}",
+                       None, secs)
 
     # each returns an error string, or "" when the step worked
     def _step(self, st: dict, app: str) -> str:

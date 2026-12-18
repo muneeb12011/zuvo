@@ -68,6 +68,27 @@ def _check(verdict: dict | None) -> dict:
     return {"state": state, "reason": str(verdict.get("reason", ""))[:240]}
 
 
+# Rough minutes a person spends doing each kind of step by hand (finding the app, typing, checking). Used only for
+# "time saved" on the Today screen (ledger.py), always shown as an estimate. Unknown tools count MANUAL_DEFAULT.
+MANUAL_S = {
+    "hunt_leads": 1800, "find_leads": 900, "find_business_contacts": 1800, "read_feed": 600,
+    "make_sales_document": 600, "excel_build": 900, "word_build": 600, "pdf_build": 600, "mail_merge": 1200,
+    "sales_report": 1200, "run_payroll": 2400, "bank_reconcile": 1800, "enter_batch": 1200, "open_in_google_sheets": 300,
+    "outlook_email": 180, "gmail_send": 180, "gmail_draft": 150, "whatsapp_send": 60, "draft_outreach": 240,
+    "export_lead_hunt": 600, "click": 4, "click_element": 4, "click_text": 4, "type_text": 15, "press_keys": 3,
+    "scroll": 2, "screenshot": 0, "khata": 60, "khata_remind": 300,
+}
+MANUAL_DEFAULT = 30
+MANUAL_CAP = 3 * 3600
+
+
+def manual_seconds(steps: list[dict]) -> int:
+    """About how long the same work takes by hand: the successful steps that did something, capped at 3 hours."""
+    total = sum(MANUAL_S.get(str(s.get("tool", "")), MANUAL_DEFAULT) for s in steps
+                if s.get("ok") and (s.get("mutates") or s.get("screen")))
+    return int(min(MANUAL_CAP, total))
+
+
 def build(run_id: int, goal: str, status: str, seconds: float, steps: list[dict], verdict: dict | None = None,
           before: str | None = None, after: str | None = None, model_calls: int = 0, tokens: int = 0) -> dict | None:
     """A receipt for one finished request, or None when it only looked things up.
@@ -97,6 +118,7 @@ def build(run_id: int, goal: str, status: str, seconds: float, steps: list[dict]
         "after": thumb(after) if any(s.get("screen") for s in steps) else "",
         "model_calls": int(model_calls or 0),
         "tokens": int(tokens or 0),
+        "manual_s": manual_seconds(steps),
     }
 
 

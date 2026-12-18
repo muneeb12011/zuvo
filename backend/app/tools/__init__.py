@@ -137,6 +137,7 @@ def load_all() -> dict[str, Tool]:
         files,
         headsup_tools,
         intel_tools,
+        khata_tools,
         knowledge,
         knowledge_tools,
         leadbook_tools,

@@ -225,6 +225,19 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - HUD: leads-ui.ts chat card (tiles, best 5, Open PDF/Excel/Sheet, Check replies; action leads_export) and the
     Office page's Leads card shows the last hunt. excel_build / word_build / pdf_build take open=true.
   - Tests: test_leadbook.py (12), ui-test/leads.test.js (15 checks).
+- 2026-12-18: patch 14 (not yet shipped), the review's signature features:
+  - Today / "aaj ka hisaab" (ledger.py, today-ui.ts, tool todays_ledger, actions ledger_get / ledger_rate): jobs done
+    today from receipts, what waits (WhatsApp drafts, comment drafts, leads in review, follow-ups, overdue invoices),
+    money (sales today, owed on invoices and in the khata), time saved = receipts.manual_seconds (an estimate per tool,
+    MANUAL_S) and its worth at the hourly rate (DATA_DIR/ledger.json). Each reader fails alone.
+  - Khata (khata.py, tools khata / khata_remind): udhaar given / paid per person, balances computed from entries,
+    undo_last, amounts like 5k / 2 lakh / Urdu digits; reminders in Urdu or English with amount and date, sent only
+    through whatsapp_send. Fast path (no model): "Ali ke 5000 likh do", "Ali ne 2000 de diye".
+  - Speed badge: skills.first_s (set by auto-learn from the agent's run), speed_line "First time 48 s, now 6 s" in
+    Settings > Skills, the Today screen and run_skill's reply.
+  - Teach mode: fast path "mujhe dikhao", "main dikhata hoon ...", "watch me" -> start_recording (Urdu reply in Urdu
+    mode); "bas" / "done" -> stop_recording only while recording.
+  - Tests: test_today_khata.py (29), ui-test/today.test.js (13 checks).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

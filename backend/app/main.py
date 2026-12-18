@@ -2219,6 +2219,16 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
         elif name == "automation_idea_dismiss":
             await loop.run_in_executor(None, automine.dismiss, str(args.get("id", ""))[:20])
             await hub.send(ws, {"type": "automation_idea_dismissed", "id": args.get("id")})
+        elif name in ("ledger_get", "ledger_rate"):
+            from . import ledger
+
+            if name == "ledger_rate":
+                try:
+                    await loop.run_in_executor(UI_POOL, ledger.set_hourly_rate, str(args.get("value", ""))[:20])
+                except ValueError as e:
+                    await hub.send(ws, {"type": "notice", "level": "warn", "text": str(e)})
+            data = await loop.run_in_executor(UI_POOL, ledger.today)
+            await hub.send(ws, {"type": "ledger", "ledger": data})
         elif name == "leads_export":
             from . import leadbook
             from .tools.office_tools import shown
