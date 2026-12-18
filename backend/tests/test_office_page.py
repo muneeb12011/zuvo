@@ -21,7 +21,7 @@ SNAP = {"business": {}, "autopilot": {"on": False, "whatsapp": False, "folders":
 
 def test_every_system_has_starts_and_a_known_group():
     systems = automations.systems(SNAP)
-    assert len(systems) == 12 and len({s["id"] for s in systems}) == 12
+    assert len(systems) == 13 and len({s["id"] for s in systems}) == 13
     for s in systems:
         assert s["group"] in automations.GROUPS and s["starts"] and s["blurb"]
         assert s["state"] in ("ready", "setup", "on", "off")
@@ -45,10 +45,10 @@ def test_payload_survives_broken_modules(monkeypatch):
     def boom():
         raise RuntimeError("no data dir")
 
-    for name in ("_business", "_autopilot", "_drafts", "_staff", "_apps", "_places", "_playbooks", "_batches", "_log", "_remote"):
+    for name in ("_business", "_autopilot", "_drafts", "_staff", "_apps", "_places", "_playbooks", "_batches", "_log", "_remote", "_relab"):
         monkeypatch.setattr(automations, name, boom)
     p = automations.payload()
-    assert p["type"] == "automations" and len(p["systems"]) == 12 and p["playbooks"] == [] and p["autopilot"]["log"] == []
+    assert p["type"] == "automations" and len(p["systems"]) == 13 and p["playbooks"] == [] and p["autopilot"]["log"] == []
 
 
 def test_autopilot_set_only_takes_the_page_switches(monkeypatch):

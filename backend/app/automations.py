@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Experimental")
+GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Reverse engineering", "Experimental")
 
 
 def _safe(fn: Callable, default):
@@ -89,6 +89,12 @@ def _remote() -> dict:
     return wa_remote.public()
 
 
+def _relab() -> dict:
+    from . import relab
+
+    return relab.status()
+
+
 def _log(n: int = 14) -> list[dict]:
     from .smallbiz import autopilot
 
@@ -109,7 +115,7 @@ def systems(snap: dict | None = None) -> list[dict]:
     s = snap if snap is not None else {
         "business": _safe(_business, {}), "autopilot": _safe(_autopilot, {}), "drafts": _safe(_drafts, 0),
         "staff": _safe(_staff, 0), "apps": _safe(_apps, []), "places": _safe(_places, False),
-        "hunt": _safe(_hunt, {}), "remote": _safe(_remote, {}),
+        "hunt": _safe(_hunt, {}), "remote": _safe(_remote, {}), "relab": _safe(_relab, {}),
     }
     biz = s.get("business") or {}
     auto = s.get("autopilot") or {}
@@ -120,6 +126,8 @@ def systems(snap: dict | None = None) -> list[dict]:
     drafts = int(s.get("drafts") or 0)
     hunt = s.get("hunt") or {}
     remote = s.get("remote") or {}
+    lab = s.get("relab") or {}
+    lab_tools = int(lab.get("tools") or 0)
     hunt_status = (f"Last hunt: {hunt.get('total', 0)} leads · {hunt.get('contacted', 0)} contacted · "
                    f"{hunt.get('replied', 0) + hunt.get('won', 0)} replied") if hunt.get("total") else ""
     windows = sys.platform == "win32"
@@ -200,6 +208,19 @@ def systems(snap: dict | None = None) -> list[dict]:
               _start("Orders from email", "Read new order emails with intake and show me the batch before entering anything.")],
              state="ready" if windows else "setup", status="Ready" if windows else "Needs Outlook on Windows",
              setup="" if windows else "Outlook automation works on Windows with Outlook installed."),
+        item("re_lab", "Reverse engineering lab (palimpsest)", "Reverse engineering",
+             "Your own lab, linked: triage any program, decompile and disassemble functions, emulate one, find where an "
+             "app keeps its data and secrets, and diff two versions. It only reads programs; reports go to its output folder.",
+             [_start("Triage a program", "Triage a program with re_lab_triage_binary. Ask me which .exe or .dll."),
+              _start("Where does it keep data?", "Find where a program keeps its data with re_lab_map_data_storage. Ask me which program."),
+              _start("Decompile a function", "Decompile a function with re_lab_find_functions then re_lab_decompile_function. Ask me which program and function."),
+              _start("What changed between versions", "Compare two versions of a program with re_lab_diff_versions. Ask me for both files.")],
+             state="on" if lab_tools else "setup",
+             status=f"Linked · {lab_tools} tools" if lab_tools else (
+                 f"Linked, but not running: {lab.get('error')[:120]}" if lab.get("error") else
+                 "Linked, starts with Zuvo" if lab.get("linked") else "Not linked yet"),
+             setup="" if lab_tools else "Install palimpsest (install.cmd), then link it once.",
+             setup_say="Link my reverse engineering lab with link_re_lab. If it can't find the folder, ask me where palimpsest is."),
         item("ai_accounts", "AI Accounts (experimental)", "Experimental",
              "Use your own ChatGPT, Claude or Gemini website accounts from Zuvo. Their terms don't allow automated use, "
              "so an account can be limited; AI keys in Settings are the safe way.",

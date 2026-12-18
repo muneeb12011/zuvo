@@ -56,6 +56,7 @@ def test_every_office_page_start_names_real_tools_and_loads_them():
     for s in automations.systems(snap):
         for st in s["starts"] + ([{"label": "setup", "say": s["setup_say"]}] if s["setup_say"] else []):
             named = set(re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", st["say"]))
+            named = {n for n in named if not n.startswith("re_lab_")}  # the lab's own server; test_relab.py fakes it
             missing = {n for n in named if n not in REGISTRY}
             assert not missing, f"{s['id']} / {st['label']} names tools that don't exist: {missing}"
             groups = toolsets.named_tool_groups(st["say"], REGISTRY) | toolsets.keyword_groups(st["say"], known)

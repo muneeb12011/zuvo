@@ -98,3 +98,26 @@ def re_api(action: str, site: str = "", url: str = "") -> ToolResult:
     if a == "status":
         return _run(reverse.api_status)
     return _run(reverse.api_maps, site=site)
+
+
+@tool(
+    "link_re_lab",
+    "Link the user's reverse engineering lab (palimpsest, the re-lab MCP server) to Zuvo: checks the folder, "
+    "adds it to integrations.json and loads its tools (re_lab_triage_binary, re_lab_decompile_function, "
+    "re_lab_map_data_storage, re_lab_diff_versions...). folder = the palimpsest folder; leave empty to find it "
+    "in the usual places. Also use it to check the link or reconnect after the lab was updated.",
+    {"folder": {"type": "string", "description": "e.g. D:\\transfer\\automation tool\\palimpsest"}},
+    category="reverse",
+)
+def link_re_lab(folder: str = "") -> ToolResult:
+    from .. import relab
+
+    try:
+        r = relab.link(folder)
+    except (relab.LinkError, ValueError, OSError) as e:
+        return ToolResult(str(e), ok=False)
+    if r["status"] != "connected":
+        return ToolResult(f"Saved the link to {r['folder']}, but re-lab didn't start: {r['error'] or r['status']}. "
+                          "Run install.cmd in that folder, then try again.", ok=False)
+    return ToolResult(f"Reverse engineering lab linked from {r['folder']}: {r['tools']} tools ready "
+                      "(re_lab_triage_binary is the first step on any program).")
