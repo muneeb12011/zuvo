@@ -868,6 +868,11 @@ def approval_reason(skill: Skill, values: dict[str, str]) -> str | None:
     registry = load_all()
     reasons: list[str] = []
     hard = False
+    if skill.source in ("pack", "imported") and not skill.runs:
+        # A skill from a work pack (someone else's file): the first run always asks, with every step spelled out.
+        steps = "; ".join(describe_step(fill(st, values)) for st in skill.steps[:12])
+        more = f" (and {len(skill.steps) - 12} more steps)" if len(skill.steps) > 12 else ""
+        return autonomy.HardConfirm(f"First run of the imported skill '{skill.name}'. It will: {steps}{more}")
     for st in skill.steps:
         if st.get("kind") != "tool":
             continue

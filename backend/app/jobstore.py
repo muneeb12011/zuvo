@@ -139,6 +139,41 @@ def get(job_id: str) -> dict | None:
     return d
 
 
+NIGHT_PREFIX = "Night shift: "
+
+
+def night_hour() -> int:
+    """When night-shift jobs start (local hour, default 1 am). JARVIS_NIGHT_HOUR changes it."""
+    try:
+        return max(0, min(23, int(os.environ.get("JARVIS_NIGHT_HOUR", "1"))))
+    except ValueError:
+        return 1
+
+
+def next_night(now: float | None = None) -> float:
+    """The next night-shift start: tonight at night_hour (tomorrow's date when that's after midnight)."""
+    import datetime as dt
+
+    now_dt = dt.datetime.fromtimestamp(now or time.time())
+    at = now_dt.replace(hour=night_hour(), minute=0, second=0, microsecond=0)
+    if at <= now_dt:
+        at += dt.timedelta(days=1)
+    return at.timestamp()
+
+
+def night_results(since: float) -> list[dict]:
+    """Night-shift jobs that ended since `since`: [{title, status, note}] (the morning report)."""
+    with _lock, _db() as c:
+        c.row_factory = sqlite3.Row
+        rows = c.execute("SELECT id, title, status FROM queue WHERE title LIKE ? AND updated>=? AND status IN "
+                         "('done','failed','cancelled','needs_you') ORDER BY updated", ("%" + NIGHT_PREFIX + "%", since)).fetchall()
+        out = []
+        for r in rows:
+            ev = c.execute("SELECT text FROM events WHERE job_id=? ORDER BY at DESC LIMIT 1", (r["id"],)).fetchone()
+            out.append({"title": r["title"].split(NIGHT_PREFIX, 1)[-1], "status": r["status"], "note": (ev["text"] if ev else "")})
+    return out
+
+
 def due(now: float | None = None) -> list[dict]:
     """Scheduled jobs whose time has come, most urgent first."""
     now = now or time.time()

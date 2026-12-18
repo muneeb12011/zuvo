@@ -127,7 +127,8 @@ def before_input() -> None:
 
 
 def after_input() -> None:
-    if not on() or not IS_WINDOWS:
+    # Recorded even with background mode off: away.py uses it to tell Zuvo's own clicks from yours.
+    if not IS_WINDOWS:
         return
     _borrow["at"] = time.monotonic()
     _borrow["ours"] = _cursor()

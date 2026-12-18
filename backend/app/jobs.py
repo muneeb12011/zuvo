@@ -46,6 +46,7 @@ MAX_PARALLEL = config.MAX_JOBS  # kept under its old name
 ACTIVITY_KEPT = 40  # lines of activity remembered per job
 ACTIVITY_SHOWN = 6  # lines sent with every update
 TICK = 5.0  # watchdog resolution, seconds
+AWAY_TICK = 2.0  # how often screen jobs check whether you are at the PC
 STALL_MIN = 10  # a running job with no activity at all for this long is stuck (a hung tool, a deadlock)
 RAM_HIGH = 92.0  # % memory in use: new jobs wait until it drops (backpressure), running ones carry on
 _KEY_ARGS = ("path", "folder", "url", "query", "command", "title", "name", "app", "text")
@@ -92,6 +93,9 @@ class Job:
     run_at: float = 0.0  # 0 = now; else when it is due
     last_activity: float = field(default_factory=time.time)
     resumed: bool = False
+    away: bool = False  # a screen job that runs only while you're away from the PC (away.py)
+    away_hold: bool = False  # held by the away loop (you're here, or the PC is locked); separate from your pause
+    away_state: str = ""
 
     def note(self, kind: str, text: str) -> None:
         self.activity.append({"t": round(time.time(), 1), "kind": kind, "text": " ".join(text.split())[:200]})
@@ -115,6 +119,8 @@ class Job:
             "priority": self.priority,
             "run_at": self.run_at,
             "resumed": self.resumed,
+            "away": self.away,
+            "away_state": self.away_state,
         }
 
     def record(self) -> dict:
@@ -202,6 +208,7 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self._slots = PrioritySlots(config.MAX_JOBS)
         self._dispatcher: asyncio.Task | None = None
+        self._away_task: asyncio.Task | None = None
         try:
             # Jobs that can be resumed come back in recover(); the rest are marked interrupted here, as before.
             self._to_resume, _dropped = jobstore.recover()
@@ -287,16 +294,29 @@ class JobManager:
 
     async def start(
         self, task: str, title: str = "", source: str = "you", announce: bool = True, allow_gui: bool = False,
-        priority: int = 1, run_at: float = 0.0, job_id: str = "", resume_note: str = "",
+        priority: int = 1, run_at: float = 0.0, job_id: str = "", resume_note: str = "", away: bool = False,
     ) -> Job:
         from .agent import Agent  # local import: agent imports tools which import jobs lazily
 
         if not job_id and jobstore.waiting() >= jobstore.MAX_QUEUED:
             raise RuntimeError(f"{jobstore.MAX_QUEUED} background tasks are already waiting; let some finish first.")
         priority = max(0, min(3, int(priority)))
+        from . import away as away_mod
+
+        away = away or (title or "").startswith(away_mod.PREFIX)
+        if away:
+            allow_gui = True
+            title = title if title.startswith(away_mod.PREFIX) else away_mod.PREFIX + (title or task[:40])
         job = Job(id=job_id or uuid.uuid4().hex[:8], title=(title or task)[:60], task=task, source=source,
                   announce=announce, priority=priority, run_at=float(run_at or 0), resumed=bool(resume_note))
         job.gate.set()
+        if away:
+            job.away = job.away_hold = True
+            job.away_state = "between"
+            job.gate.clear()
+            job.note("note", away_mod.describe("between"))
+            if self._away_task is None or self._away_task.done():
+                self._away_task = asyncio.create_task(self._away_loop())
         if not job_id:
             # Only what you asked for can come back after a restart; jobs Zuvo started for itself don't.
             jobstore.put(job.id, task, job.title, source, priority, job.run_at,
@@ -384,13 +404,43 @@ class JobManager:
         except Exception:
             logger.debug("couldn't save job %s", job.id, exc_info=True)
 
+    async def _away_loop(self, state_fn=None) -> None:
+        """Holds screen jobs while you're at the PC (or it's locked) and lets them run while you're away."""
+        from . import away
+
+        while True:
+            jobs = [j for j in self.jobs.values() if j.away and j.status in ("queued", "running", "scheduled")]
+            if not jobs:
+                return
+            try:
+                st = await asyncio.get_running_loop().run_in_executor(None, state_fn or away.state)
+            except Exception:
+                logger.debug("away check failed", exc_info=True)
+                st = "between"
+            for j in jobs:
+                if j.status == "scheduled":
+                    continue
+                hold = st != "away"
+                if st == "between" and not j.away_hold:
+                    hold = False  # already working and you haven't come back: carry on
+                changed = hold != j.away_hold or (hold and st != j.away_state)
+                j.away_hold, j.away_state = hold, st
+                if hold:
+                    j.gate.clear()
+                elif not j.paused:
+                    j.gate.set()
+                if changed:
+                    j.note("note", away.describe(st if hold else "away"))
+                    await self._publish(j)
+            await asyncio.sleep(AWAY_TICK)
+
     async def _watch(self, job: Job) -> None:
         """Stops a job that has worked too long, or that has done nothing at all for STALL_MIN minutes (a hung tool
         or a deadlock). Time spent paused or waiting for the user doesn't count."""
         limit = config.JOB_TIMEOUT_MIN * 60
         while job.status in ("queued", "running"):
             await asyncio.sleep(TICK)
-            if job.status == "running" and not job.paused and not job.waiting:
+            if job.status == "running" and not job.paused and not job.waiting and not job.away_hold:
                 job.active_s += TICK
                 if job.active_s >= limit:
                     await self._time_out(job)
@@ -533,7 +583,8 @@ class JobManager:
         if not job or not job.paused:
             return False
         job.paused = False
-        job.gate.set()
+        if not job.away_hold:  # a screen job you're sitting at stays held until you step away
+            job.gate.set()
         try:
             jobstore.set_status(job.id, "running" if job.status == "running" else "queued", "resumed by you")
         except Exception:

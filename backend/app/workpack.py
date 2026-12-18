@@ -11,7 +11,8 @@ plus manifest.json: what's inside, who made it, when, and a SHA-256 of every par
 
 Nothing personal travels: no passwords (skills keep only 'secret' placeholders), no customers, invoices, staff,
 chats or keys; playbook email addresses are blanked unless keep_emails. Importing shows what's inside first; imported
-skills and playbooks run with the same approvals as the user's own, and a playbook never arrives pre-approved.
+skills and playbooks run with the same approvals as the user's own (and an imported skill's first run always
+asks, showing every step), and a playbook never arrives pre-approved.
 """
 
 from __future__ import annotations

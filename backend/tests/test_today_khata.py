@@ -139,3 +139,13 @@ def test_todays_ledger_tool_opens_the_screen():
     res = khata_tools.todays_ledger(hourly_rate="1500")
     assert res.ok and "1,500" in res.text and res.ui["type"] == "ledger" and res.ui["open"]
     assert {"ledger_get", "ledger_rate"} <= set(typing.get_args(schemas.HUD_ACTIONS))
+
+
+def test_a_skill_from_a_work_pack_asks_on_its_first_run():
+    from app import autonomy
+
+    s = skills.save("price list", [{"kind": "wait", "seconds": 1}], source="pack")
+    r = skills.approval_reason(s, {})
+    assert isinstance(r, autonomy.HardConfirm) and "imported skill 'price list'" in str(r)
+    own = skills.save("my list", [{"kind": "wait", "seconds": 1}])
+    assert skills.approval_reason(own, {}) is None

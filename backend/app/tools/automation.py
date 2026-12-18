@@ -26,23 +26,50 @@ from . import ToolResult, tool
     "'in the background', 'while I...', 'take your time', or the task clearly needs many steps without the "
     "screen. Background jobs can't use the mouse/keyboard. It survives a restart of Zuvo: it carries on from "
     "where it stopped, and never repeats a send, payment or delete it already did. Set priority (0 urgent .. 3 "
-    "low) and start_in_minutes only when the user asked for them ('later', 'in an hour', 'not urgent').",
+    "low) and start_in_minutes only when the user asked for them ('later', 'in an hour', 'not urgent'). "
+    "NIGHT SHIFT: tonight=true when the user says tonight, overnight, while I sleep, raat ko, subah tak: it runs at "
+    "night (1 am) and the result is in the morning briefing. "
+    "SCREEN WHILE AWAY: when_away=true when the job needs the mouse/keyboard (clicking in apps, filling forms) and "
+    "the user says 'when I'm away', 'jab main na hoon', 'while I'm at lunch': it gets the screen only while they're "
+    "away (5 min without input, PC unlocked) and pauses when they come back. Works with tonight=true too.",
     {
         "task": {"type": "string", "description": "Complete, self-contained instructions"},
         "title": {"type": "string", "description": "3-6 word label shown in the HUD"},
         "priority": {"type": "integer", "description": "0 urgent, 1 normal (default), 2 later, 3 low"},
         "start_in_minutes": {"type": "integer", "description": "Wait this long before starting (0 = now)"},
+        "tonight": {"type": "boolean", "description": "Night shift: run at night, report in the morning"},
+        "when_away": {"type": "boolean", "description": "Needs the screen: run only while the user is away"},
     },
     ["task"],
     category="jobs",
 )
-def start_background_job(task: str, title: str = "", priority: int = 1, start_in_minutes: int = 0) -> ToolResult:
+def start_background_job(task: str, title: str = "", priority: int = 1, start_in_minutes: int = 0,
+                         tonight: bool = False, when_away: bool = False) -> ToolResult:
     try:
         priority = max(0, min(3, int(priority)))
         delay = max(0, min(7 * 24 * 60, int(start_in_minutes or 0)))
     except (TypeError, ValueError):
         priority, delay = 1, 0
     run_at = time.time() + delay * 60 if delay else 0.0
+    if tonight:
+        from .. import jobstore
+
+        run_at = jobstore.next_night()
+        title = jobstore.NIGHT_PREFIX + (title or task[:40])
+        note = (" It needs the screen, so leave the PC on and unlocked (screen off is fine)." if when_away
+                else " Leave the PC on (sleep is fine if wake timers are on).")
+        return ToolResult(f"Night shift: it runs at {time.strftime('%I %p', time.localtime(run_at)).lstrip('0')} and "
+                          "the result is in your morning briefing." + note,
+                          ui={"type": "start_job", "task": task, "title": title, "priority": 2, "run_at": run_at,
+                              "away": bool(when_away)})
+    if when_away:
+        from .. import away
+
+        mins = round(away.away_seconds() / 60)
+        return ToolResult(f"Queued as a screen job: it starts once you've been away for {mins} min (PC unlocked) and "
+                          "pauses the moment you touch the mouse or keyboard.",
+                          ui={"type": "start_job", "task": task, "title": title, "priority": priority,
+                              "run_at": run_at, "away": True})
     return ToolResult("Starting background job." if not delay else f"Scheduling the job in {delay} min.",
                       ui={"type": "start_job", "task": task, "title": title, "priority": priority, "run_at": run_at})
 

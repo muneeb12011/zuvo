@@ -97,6 +97,20 @@ def build(now: float | None = None, weather: bool = True) -> dict:
         logger.debug("briefing reminders skipped", exc_info=True)
 
     try:
+        from . import jobstore
+
+        night = jobstore.night_results(since)
+        if night:
+            mark = {"done": "Done", "failed": "Failed", "cancelled": "Stopped", "needs_you": "Needs you"}
+            sections.insert(0, {"title": "Night shift", "lines": [
+                f"{mark.get(n['status'], n['status'])}: {n['title']}" + (f" ({knowstore.clean(n['note'], 120)})" if n["note"] else "")
+                for n in night[:6]]})
+            ok = sum(1 for n in night if n["status"] == "done")
+            speech.append(f"Overnight I finished {ok} of {len(night)} job{'s' if len(night) != 1 else ''}.")
+    except Exception:
+        logger.debug("briefing night shift skipped", exc_info=True)
+
+    try:
         from . import events
 
         important = [e for e in events.recent(100, "", events.HIGH) if e.ts >= since and e.status != "dismissed"]

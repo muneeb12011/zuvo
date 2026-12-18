@@ -193,7 +193,7 @@ async def _hook_start_job(ui: dict) -> str | None:
     try:
         job = await job_manager.start(ui["task"], ui.get("title", ""), source="you",
                                       priority=int(ui.get("priority", 1) or 1) if ui.get("priority") != 0 else 0,
-                                      run_at=float(ui.get("run_at") or 0))
+                                      run_at=float(ui.get("run_at") or 0), away=bool(ui.get("away")))
     except RuntimeError as e:  # backpressure: too many waiting
         return f"Not started: {e}"
     if job.status == "scheduled":

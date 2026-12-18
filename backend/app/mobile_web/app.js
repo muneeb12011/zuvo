@@ -2592,6 +2592,8 @@ function readLaunchParams() {
         t.value = shared;
         autoGrow();
     }
+    if (q.get("shared") === "1")
+        void takeShared();
     const tab = q.get("tab");
     if (tab && ["chat", "tasks", "screen", "more"].includes(tab))
         setTab(tab);
@@ -2603,6 +2605,47 @@ function readLaunchParams() {
     }
     if (q.toString())
         history.replaceState(null, "", location.pathname + location.hash);
+}
+/** Files shared to Zuvo from another app (parked by sw.js): into the chat box, with a ready instruction. */
+async function takeShared() {
+    if (!("caches" in window))
+        return;
+    try {
+        const cache = await caches.open("jarvis-share");
+        const meta = await cache.match("/__shared/meta");
+        if (!meta)
+            return;
+        const info = (await meta.json());
+        const files = [];
+        for (const i of info.files || []) {
+            const r = await cache.match(`/__shared/${i}`);
+            if (!r)
+                continue;
+            const blob = await r.blob();
+            files.push(new File([blob], decodeURIComponent(r.headers.get("x-name") || `shared-${i}`), { type: blob.type }));
+        }
+        for (const k of await cache.keys())
+            await cache.delete(k);
+        if (Date.now() - (info.at || 0) > 10 * 60 * 1000)
+            return; // an old share left behind: don't resurrect it
+        setTab("chat");
+        const t = $("input");
+        if (info.text)
+            t.value = info.text;
+        if (files.length) {
+            await addPictures(files);
+            if (!t.value.trim()) {
+                const bill = files.every((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+                t.value = bill ? "Read this bill and enter it (customer, items, amounts). Show me before saving." : "Check this file and tell me what's in it.";
+            }
+            toast(`${files.length} file${files.length === 1 ? "" : "s"} ready to send.`);
+        }
+        autoGrow();
+        t.focus();
+    }
+    catch {
+        toast("Couldn't open what you shared.", true);
+    }
 }
 function startApp() {
     $("pairView").hidden = true;

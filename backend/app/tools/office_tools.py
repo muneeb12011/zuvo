@@ -5,6 +5,7 @@ second, and several builders in one turn run at the same time (parallel_safe).""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from .. import undo
 from ..office import business, out_path
@@ -94,6 +95,95 @@ def excel_build(path: str, sheets: list, title: str = "", open: bool = False) ->
             line += f", summary of {len(s['summary'])} groups"
         parts.append(line)
     return ToolResult(f"Saved {p} ({'; '.join(parts)}).{shown(p) if open else ''}")
+
+
+def _xl_destructive(args: dict) -> str | None:
+    from ..office import xledit
+
+    ops = [o for o in _arg_list(args.get("ops")) if isinstance(o, dict)]
+    risky = [o.get("op") for o in ops if o.get("op") in xledit.DESTRUCTIVE]
+    if risky and not args.get("save_as"):
+        return f"Change {Path(str(args.get('path', ''))).name} in place ({', '.join(risky)})? Undo can restore it."
+    return None
+
+
+@tool(
+    "excel_edit",
+    "Change an EXISTING Excel file (.xlsx) in one call, no clicking: add a column with a live formula "
+    "('[Sale] - [Cost]'), rename or delete columns, sort, remove duplicates, remove rows (equals/contains/empty/"
+    "over/under), find and replace, fill blanks (a value or copy down), fix formats (text numbers/dates into real "
+    "ones), highlight, a total row, a summary sheet by a column. ops is a list applied in order, e.g. "
+    '[{"op":"dedupe","columns":["Phone"]},{"op":"sort","by":"Amount","desc":true},{"op":"totals","columns":["Amount"]}]. '
+    "Ops: add_column{name,formula|value,type}, rename_column{from,to}, delete_columns{columns}, sort{by,desc}, "
+    "dedupe{columns}, remove_rows{column,equals|contains|empty|over|under}, replace{find,replace,columns}, "
+    "fill_blank{column,value|down}, format{column,type}, highlight{column,over|under|equals,color}, totals{columns}, "
+    "summary{by,sum,sheet}. Use read_table first if you don't know the column names. Saves in place (undo works) "
+    "unless save_as is given. For a NEW workbook use excel_build.",
+    {
+        "path": {"type": "string"},
+        "ops": {"type": "array", "items": {"type": "object"}},
+        "sheet": {"type": "string", "description": "Sheet name (default: the active sheet)"},
+        "header_row": {"type": "integer", "description": "Row number of the column names, if not the first"},
+        "save_as": {"type": "string", "description": "Save to a new file instead of changing the original"},
+        "open": {"type": "boolean", "description": "Open it in Excel afterwards"},
+    },
+    ["path", "ops"],
+    category="office",
+    confirm=_xl_destructive,
+    mutates=True,
+)
+def excel_edit(path: str, ops: list, sheet: str = "", header_row: int = 0, save_as: str = "",
+               open: bool = False) -> ToolResult:  # noqa: A002
+    from ..office import excel, xledit
+
+    if not excel.available():
+        return _missing("openpyxl")
+    src = Path(resolve_path(path)) if path else Path()
+    dest = out_path(save_as, src.suffix or ".xlsx") if save_as else None
+    try:
+        res = xledit.edit(src, _arg_list(ops), sheet, int(header_row or 0), dest or "")
+    except xledit.EditError as e:
+        return ToolResult(str(e), ok=False)
+    lines = [f"Saved {res['path']} (sheet '{res['sheet']}', {res['rows']} rows)."] + [f"- {d}" for d in res["done"]]
+    if res["skipped"]:
+        lines.append("Couldn't do: " + "; ".join(res["skipped"]))
+    return ToolResult("\n".join(lines) + (shown(res["path"]) if open else ""), ok=bool(res["done"]) or not res["skipped"])
+
+
+@tool(
+    "word_edit",
+    "Change an EXISTING Word file (.docx): find and replace text everywhere (body, tables, headers, footers) keeping "
+    "its formatting, and add a heading, text or a table at the end. replace: [{find, replace}], append: [{heading} | "
+    "{text} | {table: [[header...], [row...]]}]. Saves in place (undo works) unless save_as is given. For "
+    "{placeholders} in a template use word_fill_template; for a new document use word_build.",
+    {
+        "path": {"type": "string"},
+        "replace": {"type": "array", "items": {"type": "object"}},
+        "append": {"type": "array", "items": {"type": "object"}},
+        "save_as": {"type": "string"},
+        "match_case": {"type": "boolean"},
+        "open": {"type": "boolean", "description": "Open it in Word afterwards"},
+    },
+    ["path"],
+    category="office",
+    mutates=True,
+)
+def word_edit(path: str, replace: list | None = None, append: list | None = None, save_as: str = "",
+              match_case: bool = False, open: bool = False) -> ToolResult:  # noqa: A002
+    from ..office import wordedit
+
+    try:
+        import docx  # noqa: F401
+    except Exception:
+        return _missing("python-docx")
+    src = Path(resolve_path(path)) if path else Path()
+    dest = out_path(save_as, ".docx") if save_as else ""
+    try:
+        res = wordedit.edit(src, _arg_list(replace) if replace else [], _arg_list(append) if append else [], dest,
+                            bool(match_case))
+    except wordedit.EditError as e:
+        return ToolResult(str(e), ok=False)
+    return ToolResult(f"Saved {res['path']}: " + "; ".join(res["done"]) + "." + (shown(res["path"]) if open else ""))
 
 
 @tool(
@@ -372,6 +462,18 @@ def business_profile(changes: dict | None = None) -> ToolResult:
 
 
 # Undo: each builder's new file can be taken back (the previous version comes back if it replaced one).
+undo.SPECS["excel_edit"] = (
+    lambda a: undo._snap_write_file({"path": str(out_path(str(a["save_as"]), ".xlsx")) if a.get("save_as")
+                                     else str(resolve_path(str(a.get("path", ""))))}),
+    undo._undo_write_file,
+    None,
+)
+undo.SPECS["word_edit"] = (
+    lambda a: undo._snap_write_file({"path": str(out_path(str(a["save_as"]), ".docx")) if a.get("save_as")
+                                     else str(resolve_path(str(a.get("path", ""))))}),
+    undo._undo_write_file,
+    None,
+)
 for _name in ("excel_build", "word_build", "pdf_build"):
     _ext = {"excel_build": ".xlsx", "word_build": ".docx", "pdf_build": ".pdf"}[_name]
     undo.SPECS[_name] = (

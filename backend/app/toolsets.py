@@ -136,7 +136,7 @@ BUILTIN_GROUPS = {
     "proof": ["rehearse_web_form", "list_proofs"],
     "intel": ["watch_feed", "watch_page", "list_watches", "unwatch", "recent_intel_events"],
     "knowledge": ["research_topic", "research_result", "save_fact", "direction_task"],
-    "office": ["excel_build", "word_build", "pdf_build", "word_fill_template", "mail_merge", "pdf_tools",
+    "office": ["excel_build", "excel_edit", "word_build", "word_edit", "pdf_build", "word_fill_template", "mail_merge", "pdf_tools",
                "make_sales_document", "business_profile", "outlook_email", "outlook_inbox"],
     "sales": ["intake", "show_batch", "scan_app_form", "save_app_form", "teach_app", "enter_batch", "list_entry_apps",
               "sales_report", "run_sales_job", "run_playbook", "find_business_contacts", "read_app", "crm_push",
@@ -158,7 +158,7 @@ BUILTIN_GROUPS = {
 _NAME_TO_GROUP = {name: g for g, names in BUILTIN_GROUPS.items() for name in names}
 
 GROUP_HELP = {
-    "office": "make finished Excel workbooks (formats, totals, summaries, charts), Word documents and PDFs in one call, fill Word templates and mail merge, convert/merge/split/read PDFs and fill PDF forms, invoices and quotations with exact totals, the company's business profile",
+    "office": "make finished Excel workbooks (formats, totals, summaries, charts), change existing Excel files (add formula columns, sort, remove duplicates, clean, totals, summaries) and Word files (replace text, add text or tables), Word documents and PDFs in one call, fill Word templates and mail merge, convert/merge/split/read PDFs and fill PDF forms, invoices and quotations with exact totals, the company's business profile",
     "sales": "sales office work end to end: read orders/leads from email (Outlook, Gmail), PDFs, sheets and text into a batch, learn the company's own entry program once and type records into it with read-back, sales reports, whole jobs and saved playbooks, read an app window as text, find businesses' published emails and phones in the background",
     "smallbiz": "small business office work: the khata (udhaar given and paid, balances, WhatsApp payment reminders), today's work ledger (aaj ka hisaab: jobs done, waiting, money, time saved), reconcile a bank statement against invoices and sort expenses, payroll from attendance (biometric/sheet) with salary sheet, payslips and bank transfer list, staff list, read unread WhatsApp Web customer chats, drafted replies and send the ones the user approved, the autopilot that does all this by itself, WhatsApp remote control (send Zuvo requests from your own WhatsApp chat)",
     "workpack": "save learned skills, entry programs and playbooks as one shareable .zuvopack file, or load one",

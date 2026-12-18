@@ -594,7 +594,7 @@ function renderQuick() {
 const UPLOAD_MAX = 19 * 1024 * 1024; // the phone port takes bodies up to 20 MB
 
 /** Pictures are shrunk and sent with the message; any other file (or a .zip of a folder) is uploaded to the PC. */
-async function addPictures(files: FileList | null) {
+async function addPictures(files: FileList | File[] | null) {
   if (!files) return;
   const all = Array.from(files);
   const others = all.filter((f) => !f.type.startsWith("image/"));
@@ -2405,11 +2405,45 @@ function readLaunchParams() {
     t.value = shared;
     autoGrow();
   }
+  if (q.get("shared") === "1") void takeShared();
   const tab = q.get("tab");
   if (tab && ["chat", "tasks", "screen", "more"].includes(tab)) setTab(tab);
   if (q.get("reply")) setTimeout(() => $<HTMLTextAreaElement>("input")?.focus(), 300);
   if (q.get("talk")) { setMode("talk"); setTab("chat"); }
   if (q.toString()) history.replaceState(null, "", location.pathname + location.hash);
+}
+
+/** Files shared to Zuvo from another app (parked by sw.js): into the chat box, with a ready instruction. */
+async function takeShared() {
+  if (!("caches" in window)) return;
+  try {
+    const cache = await caches.open("jarvis-share");
+    const meta = await cache.match("/__shared/meta");
+    if (!meta) return;
+    const info = (await meta.json()) as { files: number[]; text: string; at: number };
+    const files: File[] = [];
+    for (const i of info.files || []) {
+      const r = await cache.match(`/__shared/${i}`);
+      if (!r) continue;
+      const blob = await r.blob();
+      files.push(new File([blob], decodeURIComponent(r.headers.get("x-name") || `shared-${i}`), { type: blob.type }));
+    }
+    for (const k of await cache.keys()) await cache.delete(k);
+    if (Date.now() - (info.at || 0) > 10 * 60 * 1000) return; // an old share left behind: don't resurrect it
+    setTab("chat");
+    const t = $<HTMLTextAreaElement>("input");
+    if (info.text) t.value = info.text;
+    if (files.length) {
+      await addPictures(files);
+      if (!t.value.trim()) {
+        const bill = files.every((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+        t.value = bill ? "Read this bill and enter it (customer, items, amounts). Show me before saving." : "Check this file and tell me what's in it.";
+      }
+      toast(`${files.length} file${files.length === 1 ? "" : "s"} ready to send.`);
+    }
+    autoGrow();
+    t.focus();
+  } catch { toast("Couldn't open what you shared.", true); }
 }
 
 function startApp() {

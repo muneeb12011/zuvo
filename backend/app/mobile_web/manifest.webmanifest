@@ -22,8 +22,12 @@
     { "name": "Tasks and teams", "short_name": "Tasks", "url": "/?tab=tasks", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ],
   "share_target": {
-    "action": "/",
-    "method": "GET",
-    "params": { "title": "share_title", "text": "share_text", "url": "share_url" }
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "share_title", "text": "share_text", "url": "share_url",
+      "files": [{ "name": "files", "accept": ["image/*", "application/pdf", "text/*", ".csv", ".xlsx", ".xls", ".docx", ".doc", ".zip"] }]
+    }
   }
 }

@@ -253,6 +253,23 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     (who owes, Remind via the PC with approval, Gave/Got written straight from the phone: phone_extra ops khata_add /
     khata_undo, no AI), "Your skills" tiles (one tap runs, speed badge), quick chips "Aaj ka hisaab" / udhaar, a Today
     home-screen shortcut, and tabs leave room for the approval sheet (--sheet-h) so it never hides the chat box.
+  - Share to Zuvo: the phone app is a POST share target (manifest share_target with files); sw.js parks shared files
+    in the "jarvis-share" cache, app.ts takeShared() puts them in the chat box with "Read this bill and enter it".
+    Without the service worker /share-target just opens the app. Android only (iOS has no Web Share Target).
+  - Night shift: start_background_job(tonight=true) schedules at JARVIS_NIGHT_HOUR (default 1 am) with the title
+    prefix "Night shift: "; the morning briefing opens with a "Night shift" section (jobstore.night_results).
+  - A skill from a .zuvopack always asks on its first run, listing every step (skills.approval_reason).
+  - Screen jobs while you're away (away.py): start_background_job(when_away=true) -> a GUI job titled "When you're
+    away: ..." held by JobManager._away_loop until away.state() is "away" (PC unlocked via OpenInputDesktop /
+    SwitchDesktop, no input for JARVIS_AWAY_MIN = 5 min; Zuvo's own clicks are discounted through
+    background.after_input, now recorded even with background mode off). It pauses at its next step when you're
+    back or the PC locks; held time doesn't count toward the job's time limit; your own Resume can't override it.
+  - Office: excel_edit (office/xledit.py) changes an EXISTING .xlsx/.xlsm in one call: add_column (live formula
+    from [Column] names or a value), rename/delete columns, sort (formulas translated with their rows), dedupe,
+    remove_rows, replace, fill_blank, format (text numbers/dates into real ones), highlight, totals, summary sheet.
+    Header row found by itself; nothing saved when no op applied; asks before deleting rows/columns in place; undo
+    snapshots the file. word_edit (office/wordedit.py): replace everywhere incl. tables/headers/footers keeping run
+    formatting, append heading/text/table.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

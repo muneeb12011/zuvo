@@ -450,3 +450,13 @@ def test_phone_uploads_a_file_and_attaches_it_but_never_a_pc_path(env, tmp_path,
         ws.send_text(json.dumps({"type": "ping"}))
         assert json.loads(ws.receive_text())["type"] == "pong"
     assert ("files", [up["id"]], False) in env.handled
+
+
+def test_share_sheet_without_the_service_worker_just_opens_the_app(env):
+    c = TestClient(mobile.mobile_app)
+    r = c.post("/share-target", files={"files": ("bill.jpg", b"\xff\xd8x", "image/jpeg")}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/?shared=0"
+    man = json.loads((mobile.WEB_DIR / "manifest.webmanifest").read_text())
+    st = man["share_target"]
+    assert st["method"] == "POST" and st["enctype"] == "multipart/form-data" and st["action"] == "/share-target"
+    assert "image/*" in st["params"]["files"][0]["accept"]

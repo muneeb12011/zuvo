@@ -993,6 +993,13 @@ def index() -> Response:
     return FileResponse(WEB_DIR / "index.html", media_type="text/html", headers={"cache-control": "no-cache"})
 
 
+@mobile_app.post("/share-target")
+def share_target() -> Response:
+    """The share sheet posts here only when the app's service worker isn't installed yet (it normally catches the
+    post). Nothing is read from the body: just open the app."""
+    return Response(status_code=303, headers={"location": "/?shared=0"})
+
+
 @mobile_app.get("/zuvo-ca.crt")
 def ca_certificate() -> Response:
     """This PC's own certificate authority (public: it holds no secret). Installing it on the phone turns the

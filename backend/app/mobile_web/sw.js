@@ -13,6 +13,31 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Share sheet: "Share > Zuvo" from WhatsApp, Gallery, Files... posts here. The files are parked in a cache the page
+// reads once (readLaunchParams in app.ts), so a bill photo lands in the chat box ready to send.
+const SHARE = "jarvis-share";
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "POST" || url.origin !== self.location.origin || url.pathname !== "/share-target") return;
+  e.respondWith((async () => {
+    try {
+      const form = await e.request.formData();
+      const cache = await caches.open(SHARE);
+      for (const k of await cache.keys()) await cache.delete(k);
+      const files = form.getAll("files").filter((f) => f && typeof f !== "string").slice(0, 10);
+      const names = [];
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        await cache.put(`/__shared/${i}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-name": encodeURIComponent(f.name || `shared-${i}`) } }));
+        names.push(i);
+      }
+      const text = ["share_title", "share_text", "share_url"].map((k) => form.get(k)).filter((v) => typeof v === "string" && v).join("\n");
+      await cache.put("/__shared/meta", new Response(JSON.stringify({ files: names, text, at: Date.now() })));
+    } catch (err) { /* nothing usable was shared: just open the app */ }
+    return Response.redirect("/?shared=1", 303);
+  })());
+});
+
 // Network first, so an updated PC serves an updated app; the cached shell only when the PC can't be reached.
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
