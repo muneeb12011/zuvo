@@ -93,7 +93,7 @@ BUILTIN_GROUPS = {
     ],
     "agents": ["ai_agents_overview", "ai_agent_detail", "ai_agent_control"],
     "ai_accounts": ["ai_accounts_list", "ask_ai_account", "read_ai_account"],
-    "routines": ["create_routine", "list_routines", "delete_routine", "toggle_routine"],
+    "routines": ["create_routine", "list_routines", "delete_routine", "toggle_routine", "find_repeated_work"],
     "data": ["backup_now", "list_backups", "restore_backup", "export_my_data", "make_support_report"],
     "activity": ["activity_report", "activity_search", "what_was_i_doing"],
     "workspaces": ["save_workspace", "restore_workspace", "list_workspaces", "delete_workspace"],
@@ -254,7 +254,8 @@ _KEYWORDS: list[tuple[str, str]] = [
     (r"\b(back ?ups?|backed up|restore|my data|export (all|everything)|support report|erase (my|all)|"
      r"lost my (memories|data))\b", "data"),
     (
-        r"\b(routine|automat|every (day|morning|evening|week|hour|monday|weekday)|whenever|when i open|"
+        r"\b(routine|automat|every (day|morning|evening|week|hour|monday|weekday)|whenever|when i open|by hand|"
+        r"manually|keep doing|repeated work|"
         r"each time|schedule)\b",
         "routines",
     ),

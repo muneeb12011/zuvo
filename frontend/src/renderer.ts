@@ -1963,6 +1963,8 @@ function submitText(text: string, voice: boolean) {
 function handle(m: any) {
   proofHandle(m); // proof cards, receipts and the speed page (proof-ui.ts)
   updHandle(m); // "Updating Zuvo, one moment" and the Update ready bar (update-ui.ts)
+  rcpHandle(m); // the receipt under the reply: what was done, checked, undoable (receipt-ui.ts)
+  amiHandle(m); // "I noticed you keep doing this by hand" (automine-ui.ts)
   acctHandle(m); // AI Accounts: the user's ChatGPT, Claude, Gemini... web accounts (accounts-ui.ts)
   oaHandle(m); // the Office & Automation page (automations-ui.ts)
   traceHandle(m); // the Trace view and its alerts (trace-ui.ts)

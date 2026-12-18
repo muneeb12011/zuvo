@@ -44,6 +44,7 @@ from . import (  # noqa: E402  # noqa: E402  # noqa: E402  (tool policy / lockdo
     activity,
     audio_front,  # noqa: E402  (optional Rust noise removal + own-voice gate)
     audit,
+    automine,
     autonomy,
     cliphistory,
     config,
@@ -596,6 +597,7 @@ async def lifespan(_app: FastAPI):
         tasks.supervise("file inbox", lambda: inbox.run_inbox(agent, hub.broadcast)),
         tasks.supervise("routines", engine.run),
         tasks.supervise("activity tracker", activity.run_tracker),
+        tasks.supervise("automation finder", lambda: automine.run(hub.broadcast, lambda: bool(hub.clients))),
         tasks.supervise("heads-up", watcher.run),
         tasks.supervise("clipboard history", cliphistory.run_watcher),
         tasks.supervise("memory upkeep", memories.run_upkeep),
@@ -2214,6 +2216,28 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             await loop.run_in_executor(
                 UI_POOL, textactions.paste_back, int(args.get("hwnd") or 0), str(args.get("text", ""))
             )
+        elif name == "automation_idea_dismiss":
+            await loop.run_in_executor(None, automine.dismiss, str(args.get("id", ""))[:20])
+            await hub.send(ws, {"type": "automation_idea_dismissed", "id": args.get("id")})
+        elif name == "automation_ideas":
+            items = await loop.run_in_executor(None, automine.current)
+            await hub.send(ws, {"type": "automation_ideas", "items": items[:10]})
+        elif name == "receipt_undo":
+            from . import receipts
+
+            said = await loop.run_in_executor(UI_POOL, receipts.undo_all, str(args.get("id", ""))[:20])
+            await hub.send(ws, {"type": "notice", "level": "info", "text": " ".join(said)[:600]})
+            await hub.send(ws, {"type": "receipt_undone", "id": args.get("id")})
+        elif name == "receipt_share":
+            from . import receipts
+
+            r = await loop.run_in_executor(None, receipts.get, str(args.get("id", ""))[:20])
+            await hub.send(ws, {"type": "receipt_share", "id": args.get("id"), "text": receipts.share_text(r) if r else ""})
+        elif name == "receipts_list":
+            from . import receipts
+
+            items = await loop.run_in_executor(None, receipts.recent, 30)
+            await hub.send(ws, {"type": "receipts", "items": items})
         elif name == "undo":
             from . import undo
 

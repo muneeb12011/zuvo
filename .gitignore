@@ -63,6 +63,7 @@ redteam.json
 backend/inbox/
 backend/undo/
 backend/proofs/
+backend/receipts/
 backend/exports/
 backend/rehearsals/
 backend/screenshots/

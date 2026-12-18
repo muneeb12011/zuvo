@@ -2015,3 +2015,31 @@ input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(0
 .phoneChecks li.ok .phoneCheckMark { color: var(--accent); }
 .phoneChecks li.bad .phoneCheckMark { color: var(--danger); }
 .phoneTips { margin: 8px 0 0; padding-left: 16px; }
+
+/* Receipts under the reply (receipt-ui.ts) */
+.msg.receipt { border: 1px solid var(--border-2); background: var(--surface); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.rcp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rcp-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.rcp-badge.rcp-checked { background: var(--accent-soft); color: var(--accent); }
+.rcp-badge.rcp-failed { background: var(--danger-soft); color: var(--danger); }
+.rcp-badge.rcp-unsure { background: var(--warm-soft); color: var(--warm); }
+.rcp-meta { font-size: 11px; color: var(--text-3); }
+.rcp-reason { font-size: 12px; color: var(--text-2); }
+.rcp-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rcp-shot { margin: 0; }
+.rcp-shot img { width: 100%; border-radius: 6px; border: 1px solid var(--border); display: block; }
+.rcp-shot figcaption { font-size: 10px; color: var(--text-3); margin-top: 2px; }
+.rcp-steps summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
+.rcp-steps ol { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-2); display: grid; gap: 2px; }
+.rcp-steps li.rcp-changed { color: var(--text); }
+.rcp-steps li.rcp-failed { color: var(--danger); text-decoration: line-through; }
+.rcp-actions { display: flex; gap: 6px; }
+.rcp-actions button { font-size: 12px; padding: 4px 10px; }
+
+/* The automation finder's idea card (automine-ui.ts) */
+.msg.idea { border: 1px solid var(--accent-ring); background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.ami-kicker { font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
+.ami-detail { font-size: 12px; color: var(--text-2); }
+.ami-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ami-actions button { font-size: 12px; padding: 4px 10px; }
+.ami-actions button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }

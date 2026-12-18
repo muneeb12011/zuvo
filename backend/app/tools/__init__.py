@@ -125,6 +125,7 @@ def load_all() -> dict[str, Tool]:
         ai_agents_tools,
         apply_tools,
         automation,
+        automine_tools,
         clip_tools,
         code_tools,
         dataentry_tools,

@@ -57,6 +57,7 @@ from . import (
     policy_engine,
     procedures,
     prompts,
+    receipts,
     provenance,
     proofwork,
     replay,
@@ -410,6 +411,12 @@ class Agent:
         self._task = taskstate.TaskState(text, base_limit=config.MAX_AGENT_STEPS)
         self._cur_step = 0
         self._actions_log: list[tuple[str, dict, bool, str]] = []
+        # The request's receipt (receipts.py): every step in plain words, what can be undone, the self-check, and the
+        # screen before and after.
+        self._receipt_steps: list[dict] = []
+        self._before_shot: str | None = None
+        self._last_shot: str | None = None
+        self._last_verdict: dict | None = None
         self._proc: dict | None = None
         # Phase 4 (REPLAY.md): the request and everything that follows go to the replay event log.
         self._decisions = []
@@ -570,9 +577,49 @@ class Agent:
                         "runs in seconds.")})
             except Exception:
                 logger.debug("procedure record failed", exc_info=True)
+        if self.persist:
+            await self._send_receipt(run_id, text, status)
         self._finish_learning(status)
         self._compact_history()
         await self.emit({"type": "state", "state": "idle"})
+
+    def _note_receipt_step(self, call: ToolCall, tool, result: ToolResult, undo_id: int | None) -> None:
+        steps = getattr(self, "_receipt_steps", None)
+        if steps is None or tool is None or len(steps) >= 200:
+            return
+        detail = _label_args(call.args or {}) or str((call.args or {}).get("text", ""))[:60]
+        steps.append({"tool": call.name, "label": call.name.replace("_", " ") + (f": {detail}" if detail else ""),
+                      "ok": bool(result.ok), "mutates": bool(tool.mutates), "screen": bool(tool.ui_thread),
+                      "undo_id": undo_id})
+        if result.image_b64:
+            self._last_shot = result.image_b64
+
+    async def _send_receipt(self, run_id: int, goal: str, status: str) -> None:
+        """The card under the reply: what was done, checked or not, undoable, the screen before and after."""
+        steps = list(getattr(self, "_receipt_steps", []) or [])
+        if not steps:
+            return
+        loop = asyncio.get_running_loop()
+        after = self._last_shot
+        if any(st["screen"] for st in steps) and self.allow_gui:
+            try:  # the screen as Zuvo left it, not the last screenshot it happened to take
+                frame = await loop.run_in_executor(self._ui_pool, capture.grab)
+                after = capture.to_b64_jpeg(frame.image, quality=60, max_edge=receipts.THUMB_EDGE)
+            except Exception:
+                logger.debug("receipt: no after screenshot", exc_info=True)
+        meter = getattr(self, "_meter", None)
+        try:
+            r = await loop.run_in_executor(self._io_pool, lambda: receipts.build(
+                run_id, goal, status, time.time() - getattr(self, "_started_at", time.time()), steps,
+                self._last_verdict, self._before_shot, after, getattr(meter, "model_calls", 0),
+                getattr(meter, "tokens_in", 0) + getattr(meter, "tokens_out", 0)))
+            if r is None:
+                return
+            await loop.run_in_executor(self._io_pool, receipts.save, r)
+        except Exception:
+            logger.debug("receipt failed", exc_info=True)
+            return
+        await self.emit({"type": "receipt", "receipt": receipts.public(r)})
 
     def _auto_learn(self, rec: dict, task: dict, took_s: float) -> None:
         """The same screen task finished the same way twice: save it as a skill in the background (one model call
@@ -1243,6 +1290,7 @@ class Agent:
                 "undo_id": undo_id,
             }
         )
+        self._note_receipt_step(call, tool, result, undo_id)
         if result.ui and result.ui.get("type") == "proof_web":
             if result.ok and result.ui.get("evidence"):
                 self._web_rehearsals.append(result.ui["evidence"])
@@ -1539,6 +1587,9 @@ class Agent:
                 vsp.set(verdict=verdict.get("verdict", ""))
         if verdict is None:
             return None
+        self._last_verdict = verdict
+        if image:
+            self._last_shot = image
         ok = verdict["verdict"] != "not_done"
         await self.emit(
             {
@@ -1668,6 +1719,7 @@ class Agent:
         stopper.cancel()
         if work in done:
             work.result()
+            await self._shoot_before()
             return True
         work.cancel()  # leaves the line (or passes the screen on if it was handed over this very moment)
         try:
@@ -1675,6 +1727,17 @@ class Agent:
         except (asyncio.CancelledError, Exception):
             pass
         return False
+
+    async def _shoot_before(self) -> None:
+        """Once per request, right after taking the screen: the screen as it was before Zuvo touched it (receipt)."""
+        if getattr(self, "_before_shot", "") is not None or not self.persist:
+            return
+        self._before_shot = ""
+        try:
+            frame = await asyncio.get_running_loop().run_in_executor(self._ui_pool, capture.grab)
+            self._before_shot = capture.to_b64_jpeg(frame.image, quality=60, max_edge=receipts.THUMB_EDGE)
+        except Exception:
+            logger.debug("receipt: no before screenshot", exc_info=True)
 
     async def _race(self, fut: Awaitable[Any], steer: bool = False) -> Any:
         """Await `fut`, but return None immediately if Stop is pressed (and _STEERED, with steer=True, when the

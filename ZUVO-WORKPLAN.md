@@ -190,6 +190,18 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     saves the screen task as a skill (source "auto", never replaces your own skill, skips password steps) and says
     "Learned '...'"; Settings > Skills tags it "learned by itself".
   - Tests: test_screen_presence.py (8), test_auto_learn.py (6), ui-test/screen.test.js (14).
+- 2026-12-18: patch 10 (not yet shipped), the first standout features:
+  - Receipts (receipts.py, receipt-ui.ts): every request that did something ends with a card: steps in plain words
+    (failed ones struck through), what changed, the self-check verdict and reason, the screen before (taken right
+    after the agent takes the screen lease) and after, time and AI calls, Undo all (undo.undo_entry, newest first) and
+    Copy summary. Lookups get none. Stored in DATA_DIR/receipts (newest 200). Actions receipt_undo, receipt_share,
+    receipts_list.
+  - Automation finder (automine.py, automine-ui.ts, tools/automine_tools.py find_repeated_work): reads the activity
+    timeline for back-and-forth between two windows (>=10 switches in 20 min: copying by hand) and the same 3 windows in
+    order on >=3 days. Offers one idea a day in the chat (Take it over / Show me once / Not useful), only while a HUD
+    is open, follows the activity switch, never shows email addresses from titles; titles are untrusted (guard).
+    Actions automation_idea_dismiss, automation_ideas.
+  - Tests: test_receipts.py (6), test_automine.py (8), ui-test/receipt.test.js (19 checks).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 
