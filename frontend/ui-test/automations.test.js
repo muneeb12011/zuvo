@@ -7,7 +7,7 @@ const DIST = path.resolve(__dirname, "..", "dist");
 
 const errors = [];
 const vc = new VirtualConsole();
-vc.on("jsdomError", (e) => { if (/fonts\.googleapis/.test(e.message)) return; errors.push("jsdomError: " + (e.detail?.stack || e.message)); });
+vc.on("jsdomError", (e) => { if (/fonts\.googleapis|127\.0\.0\.1:51234/.test(e.message)) return; errors.push("jsdomError: " + (e.detail?.stack || e.message)); });
 vc.on("error", (...a) => errors.push("console.error: " + a.join(" ")));
 
 const sockets = [];
@@ -151,6 +151,26 @@ const payload = {
   push({ type: "brain", provider: "groq", status: [{ name: "groq", label: "Groq", model: "llama", configured: true, benched_for: 0 }] });
   await wait(5);
   check("the bar goes away once the key works", !d.getElementById("keyBar"));
+
+  // ---- the reverse engineering lab's own screen (relab_ui.py)
+  sockets[0].sent.length = 0;
+  w.oaLabOpen();
+  const lab = d.getElementById("labSheet");
+  check("Open the lab shows the lab page and asks the backend to start it", !!lab && !lab.hidden && sent("relab_ui_open").length === 1);
+  push({ type: "relab_ui", url: "http://127.0.0.1:51234/" });
+  await wait(5);
+  const frame = lab.querySelector("iframe");
+  check("the lab's UI loads in the page", !!frame && frame.getAttribute("src") === "http://127.0.0.1:51234/" && /127\.0\.0\.1:51234/.test(lab.textContent));
+  push({ type: "relab_ui", url: "http://evil.example/" });
+  await wait(5);
+  check("only a 127.0.0.1 address is ever framed", !lab.querySelector("iframe") && /didn't open/.test(lab.textContent));
+  push({ type: "relab_ui", error: "The reverse engineering lab isn't set up yet." });
+  await wait(5);
+  check("a lab that isn't set up says so", /isn't set up yet/.test(lab.textContent));
+  click(lab.querySelector('[data-act="lab-browser"]'));
+  check("Open in browser asks the backend", sent("relab_ui_browser").length === 1);
+  click(lab.querySelector('[data-act="lab-close"]'));
+  check("Close hides the lab page", lab.hidden);
 
   check("no runtime errors", errors.length === 0, errors.join("\n"));
   console.log(failures ? `\n${failures} OFFICE PAGE CHECK(S) FAILED` : "\nALL OFFICE PAGE CHECKS PASSED");

@@ -374,12 +374,19 @@ def _norm_goal(goal: str) -> str:
     return " ".join(g.split())
 
 
-def noticed_habit(now: float | None = None) -> tuple[str, int] | None:
-    """A request made on at least HABIT_MIN_DAYS different days recently, that isn't a routine yet."""
-    now = now or time.time()
+_scan_cache: dict[str, tuple[float, int, dict, dict]] = {}
+
+
+def _goal_days(now: float) -> tuple[dict[str, set[str]], dict[str, str]]:
+    """Each recent request (normalised) -> the days it was made on. The scan over every run of the last weeks runs
+    for each prompt, so it is reused while no run has been added (and for at most a minute)."""
     since = now - HABIT_WINDOW_DAYS * 86400
     conn = db.get_conn()
     try:
+        n = conn.execute("SELECT count(*) FROM runs").fetchone()[0]
+        hit = _scan_cache.get(str(db.DB_PATH))
+        if hit and hit[1] == n and 0 <= now - hit[0] < 60:
+            return hit[2], hit[3]
         rows = conn.execute("SELECT goal, started_at FROM runs WHERE started_at >= ?", (since,)).fetchall()
     finally:
         conn.close()
@@ -393,6 +400,14 @@ def noticed_habit(now: float | None = None) -> tuple[str, int] | None:
             continue
         days.setdefault(key, set()).add(time.strftime("%Y-%m-%d", time.localtime(started)))
         original.setdefault(key, " ".join(goal.split())[:80])
+    _scan_cache[str(db.DB_PATH)] = (now, n, days, original)
+    return days, original
+
+
+def noticed_habit(now: float | None = None) -> tuple[str, int] | None:
+    """A request made on at least HABIT_MIN_DAYS different days recently, that isn't a routine yet."""
+    now = now or time.time()
+    days, original = _goal_days(now)
     declined = set(json.loads(memory.kv_get("habits_offered", "[]") or "[]"))
     existing = [_tokens(r["action"]) for r in routines.all_routines()]
     for key, d in sorted(days.items(), key=lambda kv: -len(kv[1])):

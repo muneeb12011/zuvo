@@ -91,7 +91,8 @@ def test_card_states_and_its_starts_load_the_lab(monkeypatch):
             monkeypatch.setitem(REGISTRY, name, Tool(name=name, description="[re-lab] x", parameters={"type": "object",
                                 "properties": {}}, func=lambda **k: ToolResult("ok"), category=relab.GROUP,
                                 source=relab.GROUP))
-    for st in card["starts"]:
+    assert card["starts"][0]["say"] == "@open:re-lab"  # the lab's own screen (relab_ui.py)
+    for st in card["starts"][1:]:
         names = re.findall(r"\bre_lab_[a-z_]+", st["say"])
         assert names, st
         assert toolsets.named_tool_groups(st["say"], REGISTRY) == {relab.GROUP}
@@ -258,3 +259,65 @@ def test_link_tool_prefers_the_users_own_folder_and_explains_no_release(tmp_path
     monkeypatch.setattr(relab, "find", lambda: "")
     r = REGISTRY["link_re_lab"].func(action="update")
     assert not r.ok and "isn't published" in r.text
+
+
+def test_the_prompt_sends_program_analysis_to_the_lab_only_when_linked(monkeypatch):
+    from app import prompts
+
+    assert prompts._relab_rule() == ""
+    monkeypatch.setitem(REGISTRY, "re_lab_triage_binary", Tool(
+        name="re_lab_triage_binary", description="[re-lab] triage", parameters={"type": "object", "properties": {}},
+        func=lambda **k: ToolResult("ok"), category=relab.GROUP, source=relab.GROUP))
+    rule = prompts._relab_rule()
+    assert "re_lab_triage_binary first" in rule and "not re_inspect" in rule
+    assert rule in prompts.system_prompt(voice=False, request="triage C:\\Windows\\notepad.exe")
+    assert {"mcp:re-lab", "reverse"} <= toolsets.keyword_groups("triage C:\\Windows\\notepad.exe.", {"mcp:re-lab", "reverse"})
+
+
+# ------------------------------------------------------------------ the lab's own screen (relab_ui.py)
+
+_FAKE_SERVE = '''
+import sys, http.server
+port = int(sys.argv[sys.argv.index("--port") + 1])
+assert sys.argv[1] == "serve" and "--no-open" in sys.argv
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"<html>palimpsest</html>")
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+'''
+
+
+def test_the_lab_screen_starts_once_on_localhost_and_stops(tmp_path, monkeypatch):
+    import sys
+
+    from app import relab_ui
+
+    code = tmp_path / "lab"
+    (code / "palimpsest").mkdir(parents=True)
+    (code / "palimpsest" / "__init__.py").write_text("", encoding="utf-8")
+    (code / "palimpsest" / "__main__.py").write_text(_FAKE_SERVE, encoding="utf-8")
+    cfg = tmp_path / "integrations.json"
+    cfg.write_text(json.dumps({"mcp_servers": {"re-lab": {"command": sys.executable, "args": [], "cwd": str(code),
+                                                          "env": {"RE_LAB_OUTPUT": str(tmp_path / "out")}}}}), encoding="utf-8")
+    monkeypatch.setattr(integrations, "INTEGRATIONS_FILE", cfg)
+    try:
+        url = relab_ui.start()
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+/", url) and relab_ui.running() == url
+        assert relab_ui.start() == url  # already running: the same one
+        r = REGISTRY["open_re_lab"].func()
+        assert r.ok and r.ui == {"type": "relab_ui", "url": url}
+    finally:
+        relab_ui.stop()
+    assert relab_ui.running() == ""
+
+
+def test_the_lab_screen_needs_the_lab_set_up(tmp_path, monkeypatch):
+    from app import relab_ui
+
+    monkeypatch.setattr(integrations, "INTEGRATIONS_FILE", tmp_path / "none.json")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    with pytest.raises(relab.LinkError, match="isn't set up"):
+        relab_ui.start()
+    r = REGISTRY["open_re_lab"].func()
+    assert not r.ok and "isn't set up" in r.text

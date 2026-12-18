@@ -10,6 +10,7 @@ below is a thin wrapper over memories.py, the long-term memory store
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import time
@@ -79,8 +80,25 @@ def _fts_available(conn: sqlite3.Connection) -> bool:
     return True
 
 
+_ready: set[tuple] = set()  # (path, inode, device) of stores whose schema is already set up in this process
+
+
+def _store_id() -> tuple | None:
+    try:
+        st = os.stat(DB_PATH)
+    except OSError:
+        return None
+    # Windows: st_ctime is the creation time, so a store replaced by a new file is a new key even if its id repeats.
+    return (str(DB_PATH), st.st_ino, st.st_dev, st.st_ctime_ns if os.name == "nt" else 0)
+
+
 def get_conn() -> sqlite3.Connection:
     conn = dbheal.connect(DB_PATH, timeout=10)
+    # The schema, the reminders columns and the FTS backfill check only need doing once per store file: a prompt
+    # opens this store about ten times, and a restored or replaced file (new inode) is set up again.
+    key = _store_id()
+    if key is not None and key in _ready:
+        return conn
     for stmt in _SCHEMA:
         conn.execute(stmt)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(reminders)")}
@@ -89,6 +107,9 @@ def get_conn() -> sqlite3.Connection:
         conn.execute("ALTER TABLE reminders ADD COLUMN label TEXT")
     _fts_available(conn)
     conn.commit()
+    key = _store_id()
+    if key is not None:
+        _ready.add(key)
     return conn
 
 

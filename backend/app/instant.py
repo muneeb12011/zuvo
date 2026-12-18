@@ -54,9 +54,13 @@ def _small_talk(t: str) -> str | None:
     you = config.address()
     name = config.ASSISTANT_NAME
     if _GREET.match(t):
-        hour = dt.datetime.now().hour
-        part = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
-        return _say(f"Good {part}, {you}. What can I do for you?", f"السلام علیکم {you}۔ بتائیں، میں کیا کروں؟")
+        hour = dt.datetime.now().astimezone().hour  # the PC's own clock and time zone
+        if 5 <= hour < 22:
+            part = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
+            en = f"Good {part}, {you}. What can I do for you?"
+        else:  # 10 pm to 5 am: not "good morning" at 2 am
+            en = f"Hi {you}, up late? What can I do for you?"
+        return _say(en, f"السلام علیکم {you}۔ بتائیں، میں کیا کروں؟")
     if _THANKS.match(t):
         return _say(f"Any time, {you}.", "کوئی بات نہیں۔")
     if _HOW.match(t):

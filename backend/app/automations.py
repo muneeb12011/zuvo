@@ -211,7 +211,8 @@ def systems(snap: dict | None = None) -> list[dict]:
         item("re_lab", "Reverse engineering lab (palimpsest)", "Reverse engineering",
              "A full lab inside Zuvo: triage any program, decompile and disassemble functions, emulate one, find where an "
              "app keeps its data and secrets, and diff two versions. It only reads programs; reports go to its output folder.",
-             [_start("Triage a program", "Triage a program with re_lab_triage_binary. Ask me which .exe or .dll."),
+             [_start("Open the lab", "@open:re-lab"),
+              _start("Triage a program", "Triage a program with re_lab_triage_binary. Ask me which .exe or .dll."),
               _start("Where does it keep data?", "Find where a program keeps its data with re_lab_map_data_storage. Ask me which program."),
               _start("Decompile a function", "Decompile a function with re_lab_find_functions then re_lab_decompile_function. Ask me which program and function."),
               _start("What changed between versions", "Compare two versions of a program with re_lab_diff_versions. Ask me for both files.")],

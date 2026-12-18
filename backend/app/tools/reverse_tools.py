@@ -135,3 +135,23 @@ def link_re_lab(folder: str = "", action: str = "link") -> ToolResult:
                           ok=False)
     return ToolResult(f"Reverse engineering lab ready from {where}: {r['tools']} tools "
                       "(re_lab_triage_binary is the first step on any program).")
+
+
+@tool(
+    "open_re_lab",
+    "Open the reverse engineering lab's own screen (palimpsest: function graph, pseudocode, emulator; the user "
+    "drags a program onto it) inside Zuvo, or in the default browser with browser=true. Needs the lab set up "
+    "(link_re_lab).",
+    {"browser": {"type": "boolean"}},
+    category="reverse",
+)
+def open_re_lab(browser: bool = False) -> ToolResult:
+    from .. import relab, relab_ui
+
+    try:
+        url = relab_ui.open_in_browser() if browser else relab_ui.start()
+    except (relab.LinkError, OSError) as e:
+        return ToolResult(str(e), ok=False)
+    where = "in your browser" if browser else "in Zuvo"
+    return ToolResult(f"The lab is open {where} ({url}). Drag a program onto it to start.",
+                      ui=None if browser else {"type": "relab_ui", "url": url})

@@ -86,3 +86,17 @@ def test_thinking_budget_by_tier():
     assert at(None, "gemini-2.5-flash-lite") == 0
     assert at("fast", "gemini-2.5-pro") is None  # Pro can't switch thinking off
     assert at("fast", "llama-3.3-70b") is None
+
+
+@pytest.mark.parametrize("hour,want", [(2, "up late"), (4, "up late"), (5, "Good morning"), (11, "Good morning"),
+                                       (13, "Good afternoon"), (19, "Good evening"), (23, "up late")])
+def test_greeting_follows_the_pcs_clock(monkeypatch, hour, want):
+    import datetime as real
+
+    class Clock(real.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real.datetime(2026, 12, 19, hour, 5).astimezone()
+
+    monkeypatch.setattr(instant.dt, "datetime", Clock)
+    assert want in instant.answer("hello")

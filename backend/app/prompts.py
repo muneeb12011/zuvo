@@ -154,6 +154,25 @@ is missing, leave it out and say so in one line.
 """
 
 
+def _relab_rule() -> str:
+    """When the user's reverse engineering lab (palimpsest re-lab) is linked, program analysis goes to it."""
+    try:
+        from .relab import GROUP
+        from .tools import REGISTRY
+
+        if not any(t.source == GROUP for t in REGISTRY.values()):
+            return ""
+    except Exception:
+        return ""
+    return ("REVERSE ENGINEERING LAB (linked): for any program or binary (.exe, .dll, .sys, ELF), including "
+            "'triage', 'what does it do', packers, imports, strings, secrets, functions, decompile, disassemble, "
+            "emulate and 'what changed between versions', use the re_lab_* tools, not re_inspect: "
+            "re_lab_triage_binary first, then follow its next_steps. If a call returns a job id, call "
+            "re_lab_job_status with it. Keep re_inspect/re_data/re_strings/re_unpack/re_api for app folders, data "
+            "files (SQLite, .dbf, Access), Electron/PyInstaller/installer unpacking and website APIs. The same "
+            "limits apply: only for the user's own software and software they use for work.\n")
+
+
 def system_prompt(voice: bool, request: str = "") -> str:
     now = dt.datetime.now().astimezone()
     who = config.address()
@@ -192,7 +211,7 @@ folder's empty."). Calm, a little dry-humoured, never stiff. Never grovel, never
 "As an AI".{address_line}
 
 {languages.rules(voice)}
-{chrome.prompt_rule()}{background.prompt_rule()}{about_user}
+{chrome.prompt_rule()}{background.prompt_rule()}{_relab_rule()}{about_user}
 
 OS: {platform.system()} {platform.release()}.
 

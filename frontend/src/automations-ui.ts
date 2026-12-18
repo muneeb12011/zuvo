@@ -7,7 +7,10 @@
  * Zuvo an exact instruction that names the right tool, closes the page and shows the run in the chat.
  * Autopilot tab: the switches and what the autopilot did lately. Jobs tab: saved jobs (Run) and recent batches.
  *
- * Backend: WS actions automations_get, autopilot_set, autopilot_run_now, office_playbook_run; event "automations".
+ * Lab page: the reverse engineering lab card's "Open the lab" shows palimpsest's own web UI (relab_ui.py) full page.
+ *
+ * Backend: WS actions automations_get, autopilot_set, autopilot_run_now, office_playbook_run, relab_ui_open,
+ * relab_ui_browser; events "automations" and "relab_ui".
  * Plain script like accounts-ui.ts: no import/export, every top-level name starts with `oa`, and it uses
  * renderer.ts's `send`/`submitText` only inside functions. renderer.ts passes every message to oaHandle().
  */
@@ -37,6 +40,9 @@ const OA_STATES: Record<string, [string, string]> = {
 
 const OA_ICONS: Record<string, string> = {
   invoices: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
+  re_lab: "M9 4H6a2 2 0 0 0-2 2v3M15 4h3a2 2 0 0 1 2 2v3M9 20H6a2 2 0 0 1-2-2v-3M15 20h3a2 2 0 0 0 2-2v-3M9 9h6v6H9z",
+  wa_remote: "M4 20l1.5-4A8 8 0 1 1 8 19zM12 8v4l2.5 1.5",
+  ai_accounts: "M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z",
   bank: "M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18M12 4l9 5H3z",
   payroll: "M4 6h16v12H4zM8 12h.01M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M16 12h.01",
   sheets: "M4 4h16v16H4zM4 10h16M4 15h16M10 4v16",
@@ -66,7 +72,8 @@ function oaSheet(): HTMLElement {
   sheet.setAttribute("aria-label", "Office & Automation");
   sheet.innerHTML = `
 <div class="zp-top">
-  <div class="zp-title"><h2>Office &amp; Automation</h2>
+  <div class="zp-title"><span class="oa-eyebrow"><i aria-hidden="true"></i>Zuvo office desk <span data-oa-date></span></span>
+    <h2>Office <em>&amp;</em> Automation</h2>
     <p>Everything Zuvo does for your office work. Start a job with one click, or let the autopilot handle new files and chats by itself.</p></div>
   <div class="zp-actions">
     <button type="button" data-act="run-now">Run autopilot now</button>
@@ -98,6 +105,8 @@ function oaOpen(tab?: "today" | "systems" | "autopilot" | "jobs") {
   const sheet = oaSheet();
   if (tab) oaUi.tab = tab;
   sheet.hidden = false;
+  const day = sheet.querySelector("[data-oa-date]");
+  if (day) day.textContent = "· " + new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   oaAct("automations_get");
   if (oaUi.tab === "today") oaAct("ledger_get");
   oaRender();
@@ -141,11 +150,11 @@ function oaStats(d: OaPayload): string {
 function oaCard(s: OaSystem): string {
   const [word, tone] = OA_STATES[s.state] || [s.state, "off"];
   const starts = s.starts.map((st, i) =>
-    `<button type="button" data-act="start" data-sys="${oaEsc(s.id)}" data-i="${i}" class="${i === 0 ? "zp-primary" : ""}">${oaEsc(st.label)}</button>`).join("");
+    `<button type="button" data-act="start" data-sys="${oaEsc(s.id)}" data-i="${i}" class="${i === 0 ? "zp-primary" : "oa-go"}">${oaEsc(st.label)}</button>`).join("");
   const setup = s.setup
     ? `<div class="zp-callout"><span>${oaEsc(s.setup)}</span>${s.setup_say ? `<button type="button" data-act="setup" data-sys="${oaEsc(s.id)}">Set it up</button>` : ""}</div>` : "";
   return `
-<article class="zp-card" data-sys="${oaEsc(s.id)}">
+<article class="zp-card" data-sys="${oaEsc(s.id)}" data-state="${oaEsc(s.state)}">
   <header>
     <span class="zp-icon">${oaIcon(s.id)}</span>
     <div class="zp-name"><b>${oaEsc(s.title)}</b><span>${oaEsc(s.status)}</span></div>
@@ -178,11 +187,20 @@ function oaSwitch(key: string, label: string, hint: string, on: boolean): string
 <span class="zp-switch-text"><b>${oaEsc(label)}</b><small>${oaEsc(hint)}</small></span></label>`;
 }
 
+/** "2026-12-18 09:10" -> "09:10" today, "18 Dec 09:10" before. */
+function oaWhen(when: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(when || "");
+  if (!m) return when;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.toDateString() === new Date().toDateString()) return m[4];
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${m[4]}`;
+}
+
 function oaAutopilotHtml(d: OaPayload): string {
   const s = d.autopilot.settings || {};
   const folders = (s.folders || []).join(", ") || "none";
   const log = d.autopilot.log.length
-    ? `<ol class="zp-log">${d.autopilot.log.map((l) => `<li class="${l.alert ? "alert" : ""}"><time>${oaEsc(l.when)}</time><span>${oaEsc(l.text.replace(/^ALERT /, ""))}</span></li>`).join("")}</ol>`
+    ? `<ol class="zp-log oa-wide">${d.autopilot.log.map((l) => `<li class="${l.alert ? "alert" : ""}"><time title="${oaEsc(l.when)}">${oaEsc(oaWhen(l.when))}</time><span>${oaEsc(l.text.replace(/^ALERT /, ""))}</span></li>`).join("")}</ol>`
     : `<div class="zp-empty"><b>Nothing yet.</b><span>When a bank statement or attendance export lands in ${oaEsc(folders)}, the autopilot handles it and it shows here.</span></div>`;
   return `
 <section class="zp-panel">
@@ -263,6 +281,7 @@ function oaClick(e: Event) {
       if (!text) return;
       oaClose();
       if (text === "@open:ai-accounts") { if (typeof acctOpen === "function") acctOpen(); return; }
+      if (text === "@open:re-lab") { oaLabOpen(); return; }
       submitText(text, false);
       return;
     }
@@ -283,6 +302,67 @@ function oaChange(e: Event) {
   oaAct("autopilot_set", { changes: { [key]: value } });
 }
 
+/* The reverse engineering lab's own screen (relab_ui.py): palimpsest's web UI in a full page, or the browser. */
+function oaLabSheet(): HTMLElement {
+  let sheet = document.getElementById("labSheet");
+  if (sheet) return sheet;
+  sheet = document.createElement("section");
+  sheet.id = "labSheet";
+  sheet.className = "zp oa-lab";
+  sheet.hidden = true;
+  sheet.setAttribute("aria-label", "Reverse engineering lab");
+  sheet.innerHTML = `
+<div class="oa-lab-bar">
+  <span class="oa-eyebrow"><i aria-hidden="true"></i>Reverse engineering lab</span>
+  <b>palimpsest</b><span class="oa-lab-url" data-lab-url></span>
+  <span class="zp-spacer"></span>
+  <button type="button" data-act="lab-browser">Open in browser</button>
+  <button type="button" data-act="lab-close" class="zp-close">Close</button>
+</div>
+<div class="oa-lab-stage" data-lab-stage><div class="oa-lab-wait"><i aria-hidden="true"></i><b>Starting the lab…</b><span>Drag a program onto it once it opens.</span></div></div>`;
+  document.body.appendChild(sheet);
+  sheet.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+    if (b?.dataset.act === "lab-close") oaLabClose();
+    if (b?.dataset.act === "lab-browser") oaAct("relab_ui_browser");
+  });
+  return sheet;
+}
+
+function oaLabOpen() {
+  const sheet = oaLabSheet();
+  sheet.hidden = false;
+  const stage = sheet.querySelector<HTMLElement>("[data-lab-stage]");
+  if (stage && !stage.querySelector("iframe")) oaAct("relab_ui_open");
+}
+
+function oaLabClose() {
+  const sheet = document.getElementById("labSheet");
+  if (sheet) sheet.hidden = true;
+}
+
+function oaLabShow(m: any) {
+  if (m.browser) return;  // it opened in the browser; nothing to show here
+  const sheet = oaLabSheet();
+  sheet.hidden = false;
+  const stage = sheet.querySelector<HTMLElement>("[data-lab-stage]");
+  if (!stage) return;
+  const url = String(m.url || "");
+  if (m.error || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)) {
+    stage.innerHTML = `<div class="oa-lab-wait bad"><b>The lab didn't open.</b><span>${oaEsc(m.error || "No address came back.")}</span></div>`;
+    return;
+  }
+  const label = sheet.querySelector("[data-lab-url]");
+  if (label) label.textContent = url.replace(/^http:\/\//, "").replace(/\/$/, "");
+  const old = stage.querySelector("iframe");
+  if (old && old.getAttribute("src") === url) return;
+  stage.innerHTML = "";
+  const f = document.createElement("iframe");
+  f.title = "palimpsest";
+  f.src = url;
+  stage.appendChild(f);
+}
+
 function oaHandle(m: any) {
   switch (m?.type) {
     case "hello":
@@ -297,6 +377,9 @@ function oaHandle(m: any) {
       break;
     case "office":
       if (document.getElementById("autoSheet")?.hidden === false) oaAct("automations_get");
+      break;
+    case "relab_ui":
+      oaLabShow(m);
       break;
   }
 }

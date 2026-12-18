@@ -145,7 +145,7 @@ BUILTIN_GROUPS = {
                  "close_payroll", "whatsapp_inbox", "whatsapp_send", "whatsapp_drafts", "autopilot", "khata",
                  "khata_remind", "todays_ledger", "whatsapp_remote"],
     "workpack": ["export_workpack", "import_workpack"],
-    "reverse": ["re_inspect", "re_strings", "re_data", "re_unpack", "re_api", "link_re_lab"],
+    "reverse": ["re_inspect", "re_strings", "re_data", "re_unpack", "re_api", "link_re_lab", "open_re_lab"],
     "meeting": [
         "start_meeting",
         "stop_meeting",
@@ -204,6 +204,7 @@ _KEYWORDS: list[tuple[str, str]] = [
      r"triage (this|that|the|a) (program|app|file|exe|dll|binary)|import table|xrefs?|call graph|control flow|xor|hex ?dump|"
      r"\.exe|\.dll|\.so|\.elf|\.apk|binary|binaries|firmware|re lab|re-lab|palimpsest|diff (the |two )?versions?|"
      r"what changed between (the )?versions?|hardcoded (keys?|secrets?|passwords?))\b", "mcp:re-lab"),
+    (r"\b(re ?lab|palimpsest|reverse engineering lab|(open|show) (the |my )?lab)\b", "reverse"),
     (r"\b(bank statement|statement|reconcil\w*|expenses?|spend(ing)?|spent|bank charges|payroll|salar(y|ies)|payslips?|pay ?slips?|attendance|biometric|punch(es)?|overtime|advances?|staff|employees?|wages|whats ?app|customers? (messages?|chats?)|reply to (customers|my customers|messages)|unread|drafts?|autopilot|by itself|automatic(ally)?|khata|udh?aa?r|baqi|baaki|owes?|likh do|hisaa?b|aaj ka|today.s (work|ledger)|what did you do today|time saved|hourly rate|whats ?app remote|remote control|message yourself)\b", "smallbiz"),
     (r"\b(share|export|import|pack|zuvopack|another (pc|computer)|colleague|new pc|move (my|the) (skills|workflows?))\b", "workpack"),
     (r"\b(direction|my plan|what should i (do|learn|study)|career|stuck|research\w*|find out (about|what|whether|if|how)|look (in)?to|dig into|sources?|cite|citations?|keep (this|that) fact|save (this|that) fact)\b", "knowledge"),

@@ -240,6 +240,8 @@ HUD_ACTIONS = Literal[
     # Office & sales (office-ui.ts, main._office_action).
     "office_get",
     "automations_get",
+    "relab_ui_open",
+    "relab_ui_browser",
     "autopilot_set",
     "autopilot_run_now",
     "office_save_business",
