@@ -211,3 +211,43 @@ def test_web_sends_always_ask_with_the_exact_text(bg_on, monkeypatch):
 def test_page_text_is_outside_content_and_files_protected():
     assert "web_read" in guard.UNTRUSTED_TOOLS
     assert {"background.py", "bgchrome.py", "bg_web.py"} <= policy_engine.SAFETY_FILES
+
+
+def _fake_uia(monkeypatch, el, iface):
+    import sys
+    import types
+
+    mod = types.ModuleType("pywinauto.uia_defines")
+    mod.get_elem_interface = lambda e, pattern: iface
+    monkeypatch.setitem(sys.modules, "pywinauto", types.ModuleType("pywinauto"))
+    monkeypatch.setitem(sys.modules, "pywinauto.uia_defines", mod)
+    monkeypatch.setattr(background, "IS_WINDOWS", True)
+    monkeypatch.setattr(background, "_uia_at", lambda x, y: el)
+    monkeypatch.setattr(background, "_same", lambda e, r, n: True)
+
+
+def test_a_checkbox_is_toggled_through_uia_and_read_back(monkeypatch):
+    class Toggle:
+        CurrentToggleState = 0
+
+        def Toggle(self):
+            self.CurrentToggleState = 1
+
+    el = type("El", (), {"CurrentIsEnabled": True})()
+    _fake_uia(monkeypatch, el, Toggle())
+    assert background.set_state((0, 0, 10, 10), "Remember me", "CheckBox") == "toggled, now on"
+
+
+def test_a_state_change_that_doesnt_stick_falls_back_to_the_mouse(monkeypatch):
+    class Stuck:
+        CurrentIsSelected = False
+
+        def Select(self):
+            pass
+
+    el = type("El", (), {"CurrentIsEnabled": True})()
+    _fake_uia(monkeypatch, el, Stuck())
+    assert background.set_state((0, 0, 10, 10), "Invoices", "TabItem") == ""
+    assert background.set_state((0, 0, 10, 10), "OK", "Button") == ""  # plain buttons stay on the mouse
+    el.CurrentIsEnabled = False
+    assert background.set_state((0, 0, 10, 10), "Invoices", "TabItem") == ""

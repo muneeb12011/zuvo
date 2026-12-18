@@ -200,6 +200,40 @@ def press(rect: tuple[int, int, int, int], name: str, control_type: str, double:
     return ""
 
 
+# Controls whose state a UI Automation pattern changes exactly, with a value to read back afterwards. Invoke (plain
+# buttons) stays on the mouse outside background mode: on some Win32 buttons that open a modal dialog, Invoke only
+# returns when the dialog closes, which would freeze the task.
+STATE_TYPES = {"CheckBox": "Toggle", "RadioButton": "SelectionItem", "TabItem": "SelectionItem",
+               "ListItem": "SelectionItem", "TreeItem": "SelectionItem", "DataItem": "SelectionItem"}
+
+
+def set_state(rect: tuple[int, int, int, int], name: str, control_type: str) -> str:
+    """Phase 2, "patterns before the mouse": tick a box or pick a tab/list/radio item through UI Automation, then read
+    the new state back. Returns a note ('toggled, now on', 'selected') when it worked and was confirmed, else '' (the
+    caller clicks for real). Works whether or not background mode is on, and never moves the mouse."""
+    pattern = STATE_TYPES.get(control_type)
+    if not pattern or not IS_WINDOWS:
+        return ""
+    try:
+        from pywinauto.uia_defines import get_elem_interface
+
+        cx, cy = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+        el = _uia_at(cx, cy)
+        if el is None or not _same(el, rect, name) or not el.CurrentIsEnabled:
+            return ""
+        iface = get_elem_interface(el, pattern)
+        if pattern == "Toggle":
+            before = int(iface.CurrentToggleState)
+            iface.Toggle()
+            after = int(iface.CurrentToggleState)
+            return f"toggled, now {('off', 'on', 'mixed')[after] if after in (0, 1, 2) else after}" if after != before else ""
+        iface.Select()
+        return "selected" if bool(iface.CurrentIsSelected) else ""
+    except Exception:
+        logger.debug("UIA state change failed; using the mouse", exc_info=True)
+    return ""
+
+
 def fill(rect: tuple[int, int, int, int], name: str, text: str) -> bool:
     """Put text into a box with the Value pattern (no keyboard). Checked by reading the value back."""
     if not on() or not IS_WINDOWS:

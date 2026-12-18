@@ -678,6 +678,10 @@ async def lifespan(_app: FastAPI):
         from . import relab_ui
 
         relab_ui.stop()
+    with contextlib.suppress(Exception):
+        from . import screen_border
+
+        screen_border.close()
     if meeting.COPILOT and meeting.COPILOT.recording:
         meeting.COPILOT.stop()
     if RECORDER.active:
@@ -1381,6 +1385,33 @@ def _watch_screen(loop: asyncio.AbstractEventLoop) -> None:
             pass
 
     screen_lease.LEASE.watch(changed)
+    if "pytest" not in sys.modules:
+        try:
+            from . import screen_border
+
+            screen_border.follow(screen_lease.LEASE, lambda: loop.call_soon_threadsafe(
+                lambda: tasks.spawn(_escape_stop(), name="esc stop")))
+        except Exception:
+            logger.warning("screen border unavailable", exc_info=True)
+
+
+async def _escape_stop() -> None:
+    """A physical Esc while Zuvo holds the screen (screen_border.py): stop whoever is driving it. The main task stops;
+    a background job or team helper using the screen is paused/cancelled, the rest of the queue is untouched."""
+    owner = getattr(screen_lease.LEASE, "_owner", None)
+    found = False
+    if agent is not None and (owner is None or agent.owner == owner):
+        _talk_queue[0] = None
+        await agent.stop()
+        found = True
+    if job_manager is not None and owner:
+        for job in job_manager.active():
+            if getattr(job.agent, "owner", None) == owner:
+                await job_manager.pause(job.id)
+                found = True
+    if not found and team_manager is not None:  # a team helper (or a skill run for one) has the screen
+        await team_manager.cancel_all()
+    await hub.broadcast({"type": "notice", "level": "info", "text": "Stopped: you pressed Esc."})
 
 
 async def _learn_prefs(ws: WebSocket, text: str) -> None:

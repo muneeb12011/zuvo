@@ -418,6 +418,9 @@ def click_element(id: int, button: str = "left", double: bool = False) -> ToolRe
         how = background.press(match.rect, match.name, match.control_type, double)
         if how:  # background mode: pressed through UI Automation, your mouse didn't move
             return _observe(f"Pressed [{id}] {match.control_type} '{match.name}' without the mouse ({how}).")
+        how = "" if double else background.set_state(match.rect, match.name, match.control_type)
+        if how:  # a checkbox, tab, list or radio item set through UI Automation and read back: exact, no mouse
+            return _observe(f"Set [{id}] {match.control_type} '{match.name}' ({how}, checked by reading it back).")
     try:
         x, y = _element_point(match)
     except OffScreen as e:
