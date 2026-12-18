@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox")
+GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Experimental")
 
 
 def _safe(fn: Callable, default):
@@ -83,6 +83,12 @@ def _places() -> bool:
     return bool(contacts.places_key())
 
 
+def _remote() -> dict:
+    from . import wa_remote
+
+    return wa_remote.public()
+
+
 def _log(n: int = 14) -> list[dict]:
     from .smallbiz import autopilot
 
@@ -103,7 +109,7 @@ def systems(snap: dict | None = None) -> list[dict]:
     s = snap if snap is not None else {
         "business": _safe(_business, {}), "autopilot": _safe(_autopilot, {}), "drafts": _safe(_drafts, 0),
         "staff": _safe(_staff, 0), "apps": _safe(_apps, []), "places": _safe(_places, False),
-        "hunt": _safe(_hunt, {}),
+        "hunt": _safe(_hunt, {}), "remote": _safe(_remote, {}),
     }
     biz = s.get("business") or {}
     auto = s.get("autopilot") or {}
@@ -113,6 +119,7 @@ def systems(snap: dict | None = None) -> list[dict]:
     apps = s.get("apps") or []
     drafts = int(s.get("drafts") or 0)
     hunt = s.get("hunt") or {}
+    remote = s.get("remote") or {}
     hunt_status = (f"Last hunt: {hunt.get('total', 0)} leads · {hunt.get('contacted', 0)} contacted · "
                    f"{hunt.get('replied', 0) + hunt.get('won', 0)} replied") if hunt.get("total") else ""
     windows = sys.platform == "win32"
@@ -180,12 +187,23 @@ def systems(snap: dict | None = None) -> list[dict]:
              state="on" if auto.get("whatsapp") else "off",
              status=(f"Checked every {auto.get('whatsapp_minutes', 10)} min" + (f" · {drafts} draft{'s' if drafts != 1 else ''} waiting" if drafts else ""))
              if auto.get("whatsapp") else "Autopilot checks are off"),
+        item("wa_remote", "WhatsApp remote control", "Inbox",
+             "Send 'Zuvo ...' in your own WhatsApp chat (Message yourself) from anywhere; Zuvo does it on this PC and "
+             "answers in that chat. Approvals still happen on the PC or the paired phone.",
+             [_start("Turn on", "Turn on WhatsApp remote with whatsapp_remote. Ask me for the exact name of my own WhatsApp chat (it ends with '(You)') if you don't know it."),
+              _start("Turn off", "Turn off WhatsApp remote with whatsapp_remote.")],
+             state="on" if remote.get("on") else "off",
+             status=f"On for {remote.get('chat')}" if remote.get("on") else "Off"),
         item("email", "Email (Outlook)", "Inbox",
              "Summarizes unread mail, pulls orders out of emails and writes replies in Outlook for you to send.",
              [_start("Summarize unread mail", "Summarize my unread email with outlook_inbox, most important first."),
               _start("Orders from email", "Read new order emails with intake and show me the batch before entering anything.")],
              state="ready" if windows else "setup", status="Ready" if windows else "Needs Outlook on Windows",
              setup="" if windows else "Outlook automation works on Windows with Outlook installed."),
+        item("ai_accounts", "AI Accounts (experimental)", "Experimental",
+             "Use your own ChatGPT, Claude or Gemini website accounts from Zuvo. Their terms don't allow automated use, "
+             "so an account can be limited; AI keys in Settings are the safe way.",
+             [_start("Open AI Accounts", "@open:ai-accounts")], state="off", status="Experimental, off unless you add an account"),
     ]
     return out
 

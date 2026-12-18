@@ -67,12 +67,15 @@ const payload = {
     ai_accounts: { accounts: [], kinds: [], services: [] } });
   await wait(20);
   const btn = d.getElementById("autoBtn");
-  check("an Office & Automation button is in the header, next to AI Accounts", !!btn && btn.getAttribute("aria-label") === "Office & Automation" && btn.nextElementSibling?.id === "acctBtn");
+  check("an Office & Automation button is in the header, next to Settings", !!btn && btn.getAttribute("aria-label") === "Office & Automation" && btn.nextElementSibling?.id === "settingsBtn");
+  check("no AI Accounts button on the main HUD until an account exists (experimental)", !d.getElementById("acctBtn"));
   click(btn);
   await wait(10);
   const sheet = d.getElementById("autoSheet");
   check("it opens the page and asks for the systems", !!sheet && !sheet.hidden && sent("automations_get").length >= 1);
   check("it shows Loading until the data arrives", /Loading/.test(sheet.textContent));
+  check("it opens on the Today tab", sheet.querySelector('[data-tab="today"]').classList.contains("on"));
+  click(sheet.querySelector('[data-tab="systems"]'));
   push(payload);
   await wait(10);
   check("every system gets a card, grouped by area", sheet.querySelectorAll(".zp-card").length === 4
@@ -132,7 +135,7 @@ const payload = {
   // ---- one page at a time
   click(btn);
   await wait(5);
-  click(d.getElementById("acctBtn"));
+  w.acctOpen();
   await wait(5);
   check("opening AI Accounts closes this page", sheet.hidden && !d.getElementById("acctSheet").hidden);
   click(d.getElementById("acctSheet").querySelector('[data-act="close"]'));

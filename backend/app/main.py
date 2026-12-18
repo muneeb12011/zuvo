@@ -81,6 +81,7 @@ from . import bench as bench_mod  # noqa: E402  (the nightly benchmark, Receipts
 from . import events as intel_events  # noqa: E402  (intelligence event store)
 from . import knowstore  # noqa: E402  (facts from your sources, with source and date)
 from . import datacare  # noqa: E402  (backups, restore, download/erase my data, support report)
+from . import wa_remote  # noqa: E402  (WhatsApp remote control from your own chat)
 from . import monitor as intel_monitor  # noqa: E402  (one loop that watches connected sources)
 from . import chaos, replay, wakeword  # noqa: E402  ("Zuvo" spelled one way whatever speech-to-text wrote)
 from . import trace_detect, trace_export, tracing  # noqa: E402  (request traces, the Trace view, alerts)
@@ -604,6 +605,7 @@ async def lifespan(_app: FastAPI):
         tasks.supervise("screen recall", screenmem.run_reader),
         tasks.supervise("nightly benchmark", lambda: bench_mod.nightly_loop(_bench_done)),
         tasks.supervise("proof upkeep", _proof_upkeep),
+        tasks.supervise("whatsapp remote", lambda: wa_remote.loop(lambda: agent)),  # idle unless switched on
     ]
     # Intelligence monitor: checks watched sources in worker threads, never on this loop. Idle until a
     # connected service offers something to watch.

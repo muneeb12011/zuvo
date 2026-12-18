@@ -98,3 +98,41 @@ def todays_ledger(hourly_rate: str = "") -> ToolResult:
             return ToolResult(str(e), ok=False)
     d = ledger.today()
     return ToolResult(note + ledger.text(d), ui={"type": "ledger", "ledger": d, "open": True})
+
+
+@tool(
+    "whatsapp_remote",
+    "WhatsApp remote control: the user sends 'Zuvo ...' in their OWN WhatsApp chat ('Message yourself', the chat "
+    "whose name ends with '(You)') from anywhere, and Zuvo does it on this PC and answers in that chat. action=on "
+    "needs chat = that chat's exact name as WhatsApp shows it (ask the user if you don't know it). action=off stops "
+    "it. action=status says if it's on. Approvals still happen on the PC or the paired phone.",
+    {
+        "action": {"type": "string", "enum": ["on", "off", "status"]},
+        "chat": {"type": "string", "description": "the user's own chat name, e.g. 'Muneeb (You)'"},
+    },
+    ["action"],
+    category="smallbiz",
+    mutates=True,
+)
+def whatsapp_remote(action: str, chat: str = "") -> ToolResult:
+    from .. import wa_remote
+
+    a = (action or "").strip().lower()
+    try:
+        if a == "on":
+            changes: dict = {"on": True}
+            if chat.strip():
+                changes["chat"] = chat.strip()
+            d = wa_remote.configure(changes)
+            return ToolResult(f"WhatsApp remote is on. In your own chat '{d['chat']}', send a message that starts with "
+                              f"'Zuvo', like 'Zuvo aaj ka hisaab'. I check every {d['seconds']} seconds while the PC is "
+                              "on and answer in the same chat. Messages already there won't run.")
+        if a == "off":
+            wa_remote.configure({"on": False})
+            return ToolResult("WhatsApp remote is off.")
+        d = wa_remote.public()
+        if not d["on"]:
+            return ToolResult("WhatsApp remote is off." + (f" Your chat is set to '{d['chat']}'." if d["chat"] else ""))
+        return ToolResult(f"WhatsApp remote is on for '{d['chat']}', checked every {d['seconds']} seconds.")
+    except ValueError as e:
+        return ToolResult(str(e), ok=False)

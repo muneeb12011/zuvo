@@ -324,6 +324,9 @@ select option, select optgroup { background: var(--bg-raise); color: var(--text)
 }
 #drag { position: absolute; inset: 0 230px 0 0; -webkit-app-region: drag; z-index: 0; }
 #bar > :not(#drag) { position: relative; z-index: 1; }
+/* Windows gives a drag region every click on top of it, whatever the z-index: every control in the bar has to
+   opt out, or the header buttons added later (Office, Big screen, Settings, Hide...) can't be clicked. */
+#bar button, #bar input, #bar select, #bar a, #bar [role="button"], #barButtons { -webkit-app-region: no-drag; }
 
 #stateWord {
   display: inline-flex;

@@ -225,7 +225,7 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - HUD: leads-ui.ts chat card (tiles, best 5, Open PDF/Excel/Sheet, Check replies; action leads_export) and the
     Office page's Leads card shows the last hunt. excel_build / word_build / pdf_build take open=true.
   - Tests: test_leadbook.py (12), ui-test/leads.test.js (15 checks).
-- 2026-12-18: patch 14 (not yet shipped), the review's signature features:
+- 2026-12-18: patch 14 (shipped as hot patch 14, 4f6c27a), the review's signature features:
   - Today / "aaj ka hisaab" (ledger.py, today-ui.ts, tool todays_ledger, actions ledger_get / ledger_rate): jobs done
     today from receipts, what waits (WhatsApp drafts, comment drafts, leads in review, follow-ups, overdue invoices),
     money (sales today, owed on invoices and in the khata), time saved = receipts.manual_seconds (an estimate per tool,
@@ -238,6 +238,17 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
   - Teach mode: fast path "mujhe dikhao", "main dikhata hoon ...", "watch me" -> start_recording (Urdu reply in Urdu
     mode); "bas" / "done" -> stop_recording only while recording.
   - Tests: test_today_khata.py (29), ui-test/today.test.js (13 checks).
+- 2026-12-18: patch 15 (not yet shipped), the rest of the review, with a clean main HUD:
+  - Today moved into Office & Automation as its first tab (no header button). AI Accounts is an "Experimental" card
+    there; its header button shows only once an account exists, and its sheet warns about the sites' terms.
+  - WhatsApp remote control (wa_remote.py, tool whatsapp_remote, card in Inbox): "Zuvo ..." messages from me in my own
+    "(You)" chat run through remote_hook (source "whatsapp", all approvals stay on the PC/phone), answered in the same
+    chat with "Zuvo:". Off by default; switching on marks old messages seen; never interrupts a running request.
+  - Header buttons clickable again: every #bar control is -webkit-app-region: no-drag (Windows drag region swallowed
+    clicks on the buttons left of Big screen / Hide once the bar grew past 230 px).
+  - Identity: "Nova" -> "Zuvo" in the talk avatar, README for users (EN + Roman Urdu), the old README in
+    docs/engineering/OVERVIEW.md, tools/tidy-root.ps1 moves the loose root files into docs/ and archive/.
+  - Tests: test_wa_remote.py (9), office page counts 12 systems.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

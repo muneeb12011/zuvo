@@ -143,7 +143,7 @@ BUILTIN_GROUPS = {
               "sales_book", "record_payment", "deal", "schedule_sales"],
     "smallbiz": ["bank_reconcile", "bank_apply", "expense_rule", "staff", "payroll_rules", "run_payroll",
                  "close_payroll", "whatsapp_inbox", "whatsapp_send", "whatsapp_drafts", "autopilot", "khata",
-                 "khata_remind", "todays_ledger"],
+                 "khata_remind", "todays_ledger", "whatsapp_remote"],
     "workpack": ["export_workpack", "import_workpack"],
     "reverse": ["re_inspect", "re_strings", "re_data", "re_unpack", "re_api"],
     "meeting": [
@@ -160,7 +160,7 @@ _NAME_TO_GROUP = {name: g for g, names in BUILTIN_GROUPS.items() for name in nam
 GROUP_HELP = {
     "office": "make finished Excel workbooks (formats, totals, summaries, charts), Word documents and PDFs in one call, fill Word templates and mail merge, convert/merge/split/read PDFs and fill PDF forms, invoices and quotations with exact totals, the company's business profile",
     "sales": "sales office work end to end: read orders/leads from email (Outlook, Gmail), PDFs, sheets and text into a batch, learn the company's own entry program once and type records into it with read-back, sales reports, whole jobs and saved playbooks, read an app window as text, find businesses' published emails and phones in the background",
-    "smallbiz": "small business office work: the khata (udhaar given and paid, balances, WhatsApp payment reminders), today's work ledger (aaj ka hisaab: jobs done, waiting, money, time saved), reconcile a bank statement against invoices and sort expenses, payroll from attendance (biometric/sheet) with salary sheet, payslips and bank transfer list, staff list, read unread WhatsApp Web customer chats, drafted replies and send the ones the user approved, the autopilot that does all this by itself",
+    "smallbiz": "small business office work: the khata (udhaar given and paid, balances, WhatsApp payment reminders), today's work ledger (aaj ka hisaab: jobs done, waiting, money, time saved), reconcile a bank statement against invoices and sort expenses, payroll from attendance (biometric/sheet) with salary sheet, payslips and bank transfer list, staff list, read unread WhatsApp Web customer chats, drafted replies and send the ones the user approved, the autopilot that does all this by itself, WhatsApp remote control (send Zuvo requests from your own WhatsApp chat)",
     "workpack": "save learned skills, entry programs and playbooks as one shareable .zuvopack file, or load one",
     "reverse": "reverse engineering: what a program/.exe/.dll or app folder is built with and what it does, the hidden text, SQL and connection strings in it, where an app keeps its data and reading its databases (SQLite, FoxPro .dbf, Access) and settings read-only, taking apart Electron/PyInstaller/.NET/zip/installer files, and mapping a website's hidden API while the user uses it",
     "knowledge": "research a question in the background with cited sources, read research results, keep a fact from a page with its link",
@@ -199,7 +199,7 @@ _KEYWORDS: list[tuple[str, str]] = [
      r"(other|another) ai|what did (claude|chatgpt|gpt|gemini|grok|deepseek|perplexity|copilot) (say|answer|reply))\b",
      "ai_accounts"),
     (r"\b(reverse[- ]?engineer\w*|decompil\w*|disassembl\w*|unpack|asar|pyinstaller|ilspy|\.exe|\.dll|exe file|dll|binary|binaries|file format|what('s| is) inside|how (does|is) (this|that|the) (app|program|software|site|website) (work|built|made)|where does .{0,30} (keep|store|save)|its (database|data file)|\.dbf|foxpro|\.mdb|\.accdb|sqlite|hidden api|api (calls|endpoints|map)|endpoints?|network (calls|requests|traffic))\b", "reverse"),
-    (r"\b(bank statement|statement|reconcil\w*|expenses?|spend(ing)?|spent|bank charges|payroll|salar(y|ies)|payslips?|pay ?slips?|attendance|biometric|punch(es)?|overtime|advances?|staff|employees?|wages|whats ?app|customers? (messages?|chats?)|reply to (customers|my customers|messages)|unread|drafts?|autopilot|by itself|automatic(ally)?|khata|udh?aa?r|baqi|baaki|owes?|likh do|hisaa?b|aaj ka|today.s (work|ledger)|what did you do today|time saved|hourly rate)\b", "smallbiz"),
+    (r"\b(bank statement|statement|reconcil\w*|expenses?|spend(ing)?|spent|bank charges|payroll|salar(y|ies)|payslips?|pay ?slips?|attendance|biometric|punch(es)?|overtime|advances?|staff|employees?|wages|whats ?app|customers? (messages?|chats?)|reply to (customers|my customers|messages)|unread|drafts?|autopilot|by itself|automatic(ally)?|khata|udh?aa?r|baqi|baaki|owes?|likh do|hisaa?b|aaj ka|today.s (work|ledger)|what did you do today|time saved|hourly rate|whats ?app remote|remote control|message yourself)\b", "smallbiz"),
     (r"\b(share|export|import|pack|zuvopack|another (pc|computer)|colleague|new pc|move (my|the) (skills|workflows?))\b", "workpack"),
     (r"\b(direction|my plan|what should i (do|learn|study)|career|stuck|research\w*|find out (about|what|whether|if|how)|look (in)?to|dig into|sources?|cite|citations?|keep (this|that) fact|save (this|that) fact)\b", "knowledge"),
     (r"\b(rss|atom|feeds?|watch (this|that|the)( \w+)? (page|site|feed|blog|docs?)|monitor (this|that|the|a)|"

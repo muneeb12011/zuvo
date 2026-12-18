@@ -76,6 +76,7 @@ function acctSheet(): HTMLElement {
     <button type="button" data-act="close" class="zp-close" aria-label="Close">Close</button>
   </div>
 </div>
+<div class="zp-callout acct-exp" role="note"><span><b>Experimental.</b> Zuvo uses these websites the way a person would. ChatGPT, Claude, Gemini and the others don't allow automated use in their terms, so an account can be limited or banned. For everyday work, AI keys in Settings are the safe way.</span></div>
 <div class="zp-tabs" role="tablist">
   <button type="button" role="tab" data-tab="accounts">Accounts</button>
   <button type="button" role="tab" data-tab="connect" data-act="add">+ Connect an AI</button>
@@ -316,11 +317,14 @@ function acctChange(e: Event) {
 function acctHandle(m: any) {
   switch (m?.type) {
     case "hello":
-      acctHeaderButton();
+      // Experimental: the header button only for people who already connected an account; everyone else finds it
+      // under Office & Automation > Experimental, so the main HUD stays clean.
+      if (m.ai_accounts?.accounts?.length) acctHeaderButton();
       if (m.ai_accounts) { acctUi.data = m.ai_accounts; acctRender(); }
       break;
     case "ai_accounts":
       acctUi.data = { accounts: m.accounts || [], kinds: m.kinds || [], services: m.services || [] };
+      if (acctUi.data.accounts.length) acctHeaderButton();
       acctRender();
       break;
     case "ai_account_reply":

@@ -31,7 +31,7 @@ interface NovaPose {
 
 type NovaRGB = [number, number, number];
 
-const NOVA_NAME = "Nova";
+const NOVA_NAME = "Zuvo"; // one name everywhere: the glowing face is Zuvo too (it was "Nova")
 const NOVA_W = 400;
 const NOVA_H = 560;
 

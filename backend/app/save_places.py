@@ -98,7 +98,7 @@ def listing() -> list[dict]:
 
 def _check(path: Path) -> Path:
     if not path.is_absolute():
-        raise PlaceError("Give me a full folder path, like D:/Work/Jarvis.")
+        raise PlaceError("Give me a full folder path, like D:/Work/Zuvo.")
     low = {p.lower() for p in path.parts}
     if low & _BLOCKED_PARTS:
         raise PlaceError("I won't save into Windows or program folders. Pick a folder of your own.")
@@ -132,7 +132,7 @@ def set_place(kind: str, folder: str) -> Path:
     from .platform_utils import _KNOWN_FOLDERS
 
     if not Path(expanded).is_absolute() and first not in _KNOWN_FOLDERS:
-        raise PlaceError("Give me a full folder path, like D:/Work/Jarvis.")
+        raise PlaceError("Give me a full folder path, like D:/Work/Zuvo.")
     path = _check(resolve_path(expanded).resolve())
     if path == default(kind).resolve():
         data.pop(kind, None)

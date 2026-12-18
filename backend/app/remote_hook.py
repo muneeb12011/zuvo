@@ -22,7 +22,7 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 _AGENT: Callable[[], Any] | None = None
-_SOURCES = ("relay", "tailscale", "phone")
+_SOURCES = ("relay", "tailscale", "phone", "whatsapp")
 LOG: list[dict] = []  # the last remote requests (for a future Settings view)
 
 

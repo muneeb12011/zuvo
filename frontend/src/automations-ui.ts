@@ -1,6 +1,7 @@
 /**
  * Office & Automation: every office system Zuvo runs on one clean page (automations.py).
  *
+ * Today tab (today-ui.ts): aaj ka hisaab, what Zuvo did today, what waits for you, money and time saved.
  * Systems tab: a card per system (invoices, bank, payroll, sheets, documents, data entry, leads, reports, WhatsApp,
  * email) grouped by area, with its live status, the one thing it still needs, and one-click starts. A start hands
  * Zuvo an exact instruction that names the right tool, closes the page and shows the run in the chat.
@@ -26,7 +27,7 @@ interface OaPayload {
 
 const oaUi = {
   data: null as OaPayload | null,
-  tab: "systems" as "systems" | "autopilot" | "jobs",
+  tab: "today" as "today" | "systems" | "autopilot" | "jobs",
   filter: "",
 };
 
@@ -73,6 +74,7 @@ function oaSheet(): HTMLElement {
   </div>
 </div>
 <div class="zp-tabs" role="tablist">
+  <button type="button" role="tab" data-tab="today">Today</button>
   <button type="button" role="tab" data-tab="systems">Systems</button>
   <button type="button" role="tab" data-tab="autopilot">Autopilot</button>
   <button type="button" role="tab" data-tab="jobs">Saved jobs &amp; history</button>
@@ -91,12 +93,13 @@ function oaSheet(): HTMLElement {
   return sheet;
 }
 
-function oaOpen(tab?: "systems" | "autopilot" | "jobs") {
+function oaOpen(tab?: "today" | "systems" | "autopilot" | "jobs") {
   if (typeof acctClose === "function") acctClose();
   const sheet = oaSheet();
   if (tab) oaUi.tab = tab;
   sheet.hidden = false;
   oaAct("automations_get");
+  if (oaUi.tab === "today") oaAct("ledger_get");
   oaRender();
   document.getElementById("autoBtn")?.setAttribute("aria-expanded", "true");
 }
@@ -215,6 +218,12 @@ function oaRender() {
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", String(on));
   });
+  if (oaUi.tab === "today") {  // today-ui.ts: what Zuvo did today, what's waiting, money, time saved
+    const focusedRate = (document.activeElement as HTMLElement | null)?.matches?.("input[data-rate]");
+    body.innerHTML = typeof tdyHtml === "function" ? tdyHtml() : `<p class="zp-hint">Loading…</p>`;
+    if (focusedRate) body.querySelector<HTMLInputElement>("input[data-rate]")?.focus();
+    return;
+  }
   const d = oaUi.data;
   if (!d) { body.innerHTML = `<p class="zp-hint">Loading…</p>`; return; }
   if (oaUi.tab === "systems") {
@@ -240,9 +249,11 @@ function oaClick(e: Event) {
   if (!b) return;
   if (b.dataset.tab) {
     oaUi.tab = b.dataset.tab as typeof oaUi.tab;
+    if (oaUi.tab === "today") oaAct("ledger_get");
     oaRender();
     return;
   }
+  if (typeof tdyAct === "function" && tdyAct(b)) return;
   switch (b.dataset.act) {
     case "close": oaClose(); return;
     case "run-now": oaAct("autopilot_run_now"); b.disabled = true; b.textContent = "Checking…"; return;
@@ -251,6 +262,7 @@ function oaClick(e: Event) {
       const text = oaStartText(b.dataset.sys || "", b.dataset.act === "setup" ? null : Number(b.dataset.i || 0));
       if (!text) return;
       oaClose();
+      if (text === "@open:ai-accounts") { if (typeof acctOpen === "function") acctOpen(); return; }
       submitText(text, false);
       return;
     }
@@ -263,6 +275,7 @@ function oaClick(e: Event) {
 
 function oaChange(e: Event) {
   const t = e.target as HTMLInputElement;
+  if (typeof tdyRate === "function" && tdyRate(t)) return;
   const key = t.dataset.set;
   if (!key) return;
   const value = t.type === "checkbox" ? t.checked : Math.max(3, Math.min(240, Number(t.value) || 10));

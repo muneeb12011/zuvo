@@ -53,11 +53,14 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   push({ type: "hello", stt: "none", brains: [], busy: false, greeting: "", settings, integrations: [], activity: false, setup: { done: true }, meeting: null,
     ai_accounts: { accounts: [], kinds, services } });
   await wait(20);
+  check("no AI Accounts button on the main HUD before any account (experimental)", !d.getElementById("acctBtn"));
+  w.acctHeaderButton(); // what someone who already connected an account gets
   const btn = d.getElementById("acctBtn");
   check("an AI Accounts button is in the header", !!btn && btn.getAttribute("aria-label") === "AI Accounts");
   click(btn);
   await wait(10);
   const sheet = d.getElementById("acctSheet");
+  check("the page says it is experimental and why", /Experimental\./.test(sheet.querySelector(".acct-exp").textContent) && /banned/.test(sheet.textContent));
   check("it opens the AI Accounts page", !!sheet && !sheet.hidden);
   check("opening it asks for a fresh status", sent("ai_accounts_refresh").length >= 1);
   check("with no accounts it explains what to do", /No accounts yet/.test(sheet.textContent) && /ask Claude to review this/.test(sheet.textContent));
