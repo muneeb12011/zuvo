@@ -181,6 +181,8 @@ HUD_ACTIONS = Literal[
     "ai_account_open",
     "ai_account_hide",
     "ai_account_ask",
+    "ai_council_ask",
+    "ai_accounts_fallback",
     "ai_account_rule",
     "provider_models",
     "connection_save",

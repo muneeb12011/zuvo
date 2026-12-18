@@ -92,7 +92,7 @@ BUILTIN_GROUPS = {
         "undo_history",
     ],
     "agents": ["ai_agents_overview", "ai_agent_detail", "ai_agent_control"],
-    "ai_accounts": ["ai_accounts_list", "ask_ai_account", "read_ai_account"],
+    "ai_accounts": ["ai_accounts_list", "ask_ai_account", "ask_ai_council", "read_ai_account"],
     "routines": ["create_routine", "list_routines", "delete_routine", "toggle_routine", "find_repeated_work"],
     "data": ["backup_now", "list_backups", "restore_backup", "export_my_data", "make_support_report"],
     "activity": ["activity_report", "activity_search", "what_was_i_doing"],
@@ -181,7 +181,7 @@ GROUP_HELP = {
     "data": "backups of the user's Zuvo data, restore, download my data, a support report to share",
     "assistant": "Zuvo's own settings, integrations status/reload, background job list/detail/pause/resume/cancel",
     "agents": "see which other AI tools are running (Claude Code, Cursor, Codex...), what each is doing, which one needs the user, and nudge one",
-    "ai_accounts": "the user's own ChatGPT / Claude / Gemini / Grok / DeepSeek / Perplexity / Copilot web accounts in Zuvo: list them, ask one a question and read its answer, get a second opinion",
+    "ai_accounts": "the user's own ChatGPT / Claude / Gemini / Grok / DeepSeek / Perplexity / Copilot web accounts in Zuvo: list them, ask one a question and read its answer, get a second opinion, ask all of them the same question at once and compare",
     "routines": "create/list/delete automations that run on a schedule or when something happens",
     "activity": "the user's computer activity history: time spent per app, what they were doing when",
     "workspaces": "save and restore window layouts (e.g. a 'coding' setup)",
@@ -197,7 +197,7 @@ GROUP_HELP = {
 _KEYWORDS: list[tuple[str, str]] = [
     (r"\b(ask (my |the )?(claude|chatgpt|chat gpt|gpt|gemini|grok|deepseek|perplexity|copilot)|second opinion|"
      r"ai accounts?|(my |the )?(claude|chatgpt|gpt|gemini|grok|deepseek|perplexity|copilot) (account|chat|pro|plus)|"
-     r"(other|another) ai|what did (claude|chatgpt|gpt|gemini|grok|deepseek|perplexity|copilot) (say|answer|reply))\b",
+     r"(other|another) ai|ask all (my |the )?ais?\b|all (my|the) ais\b|ai council|compare (the |my )?ais|what do (all )?(the |my )?ais say|what did (claude|chatgpt|gpt|gemini|grok|deepseek|perplexity|copilot) (say|answer|reply))\b",
      "ai_accounts"),
     (r"\b(reverse[- ]?engineer\w*|decompil\w*|disassembl\w*|unpack|asar|pyinstaller|ilspy|\.exe|\.dll|exe file|dll|binary|binaries|file format|what('s| is) inside|how (does|is) (this|that|the) (app|program|software|site|website) (work|built|made)|where does .{0,30} (keep|store|save)|its (database|data file)|\.dbf|foxpro|\.mdb|\.accdb|sqlite|hidden api|api (calls|endpoints|map)|endpoints?|network (calls|requests|traffic))\b", "reverse"),
     (r"\b(reverse[- ]?engineer\w*|decompil\w*|disassembl\w*|emulat\w*|packers?|packed|obfuscat\w*|malware|"

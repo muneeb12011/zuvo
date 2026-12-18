@@ -1315,6 +1315,21 @@ async def _ai_account_action(ws: WebSocket, name: str, args: dict) -> None:
             await asyncio.to_thread(ai_accounts.hide, aid)
         elif name == "ai_account_rule":
             await asyncio.to_thread(ai_accounts.set_rule, str(args.get("kind", "")), aid)
+        elif name == "ai_accounts_fallback":
+            await asyncio.to_thread(ai_accounts.set_fallback, bool(args.get("on")))
+        elif name == "ai_council_ask":
+            prompt = str(args.get("prompt", ""))[:20000]
+            ids = [str(x)[:20] for x in (args.get("ids") or []) if x][:6]
+
+            async def council() -> None:
+                try:
+                    results = await asyncio.to_thread(ai_accounts.ask_council, prompt, ids or None)
+                    await hub.broadcast({"type": "ai_council", "prompt": prompt[:600], "results": results})
+                except ai_accounts.AccountError as e:
+                    await hub.broadcast({"type": "ai_council", "prompt": prompt[:600], "error": str(e)})
+
+            tasks.spawn(council(), name="ai council")  # several answers can take minutes; the HUD stays free
+            return
         elif name == "ai_account_ask":
             prompt = str(args.get("prompt", ""))[:20000]
 
@@ -1919,7 +1934,8 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             if view["phase"] == "ready":
                 await hub.send(ws, view)
         elif name in ("ai_accounts_refresh", "ai_account_add", "ai_account_update", "ai_account_remove",
-                      "ai_account_open", "ai_account_hide", "ai_account_ask", "ai_account_rule"):
+                      "ai_account_open", "ai_account_hide", "ai_account_ask", "ai_account_rule",
+                      "ai_council_ask", "ai_accounts_fallback"):
             await _ai_account_action(ws, name, args)
         elif name == "hotpatch_apply_now":
             # "Apply now" on the update bar: every HUD shows the update screen, then the backend restarts and the

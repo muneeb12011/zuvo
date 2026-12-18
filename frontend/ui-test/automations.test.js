@@ -152,6 +152,17 @@ const payload = {
   await wait(5);
   check("the bar goes away once the key works", !d.getElementById("keyBar"));
 
+  // ---- the headline and the "Needs you" chips
+  w.oaOpen("systems");
+  push(payload);
+  await wait(5);
+  check("the systems tab opens with a one-line summary", /2 of 4 systems are ready, 1 still needs you, and the autopilot is on/.test(sheet.querySelector(".tdy-head")?.textContent || ""), sheet.querySelector(".tdy-head")?.textContent);
+  const chip = sheet.querySelector('.oa-needs [data-act="setup-chip"][data-id="invoices"]');
+  check("a system that needs setting up gets a chip at the top", !!chip && /Invoices/.test(chip.textContent));
+  const before = chats().length;
+  click(chip);
+  check("the chip asks Zuvo to set it up and closes the page", chats().length === before + 1 && /business profile/.test(chats().at(-1).text) && sheet.hidden);
+
   // ---- the reverse engineering lab's own screen (relab_ui.py)
   sockets[0].sent.length = 0;
   w.oaLabOpen();

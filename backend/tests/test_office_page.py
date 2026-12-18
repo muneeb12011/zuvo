@@ -45,7 +45,7 @@ def test_payload_survives_broken_modules(monkeypatch):
     def boom():
         raise RuntimeError("no data dir")
 
-    for name in ("_business", "_autopilot", "_drafts", "_staff", "_apps", "_places", "_playbooks", "_batches", "_log", "_remote", "_relab"):
+    for name in ("_business", "_autopilot", "_drafts", "_staff", "_apps", "_places", "_playbooks", "_batches", "_log", "_remote", "_relab", "_ais"):
         monkeypatch.setattr(automations, name, boom)
     p = automations.payload()
     assert p["type"] == "automations" and len(p["systems"]) == 13 and p["playbooks"] == [] and p["autopilot"]["log"] == []
@@ -192,3 +192,13 @@ def test_the_fix_asks_windows_once_and_rechecks(monkeypatch, windows):
     script = phone_net._fix_script()
     assert "Remove-NetFirewallRule" in script and "LocalSubnet,100.64.0.0/10" in script and "-Action Allow" in script
     assert "8787" in script and "8788" in script
+
+
+
+def test_ai_accounts_card_shows_its_accounts_and_the_backup_brain():
+    by = {s["id"]: s for s in automations.systems({"ais": {}})}
+    card = by["ai_accounts"]
+    assert card["group"] == "Your AIs" and card["state"] == "off" and card["setup_say"] == "@open:ai-accounts"
+    assert "experimental" not in card["title"].lower() and [x["say"] for x in card["starts"]][1] == "@open:ai-council"
+    card = {s["id"]: s for s in automations.systems({"ais": {"count": 3, "services": 2, "fallback": False}})}["ai_accounts"]
+    assert card["state"] == "on" and card["status"] == "3 accounts on 2 services · backup brain off" and not card["setup"]

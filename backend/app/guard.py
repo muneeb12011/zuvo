@@ -33,6 +33,7 @@ UNTRUSTED_TOOLS = frozenset(
         "web_search",
         "ask_ai_account",  # another AI's answer, from a web page (ai_accounts.py)
         "read_ai_account",
+        "ask_ai_council",
         "find_repeated_work",  # window titles from the activity timeline (a web page sets its own title)
         "read_webpage",
         "web_read",

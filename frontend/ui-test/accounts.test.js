@@ -60,11 +60,12 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   click(btn);
   await wait(10);
   const sheet = d.getElementById("acctSheet");
-  check("the page says it is experimental and why", /Experimental\./.test(sheet.querySelector(".acct-exp").textContent) && /banned/.test(sheet.textContent));
+  check("the page is honest about the sites' terms up front", /Good to know\./.test(sheet.querySelector(".acct-exp").textContent) && /limited/.test(sheet.querySelector(".acct-exp").textContent)
+    && !/Experimental/.test(sheet.textContent));
   check("it opens the AI Accounts page", !!sheet && !sheet.hidden);
   check("opening it asks for a fresh status", sent("ai_accounts_refresh").length >= 1);
   check("with no accounts it explains what to do", /No accounts yet/.test(sheet.textContent) && /ask Claude to review this/.test(sheet.textContent));
-  check("the page has Accounts, Connect and Who handles what tabs", [...sheet.querySelectorAll(".zp-tabs [data-tab]")].map((b) => b.dataset.tab).join() === "accounts,connect,rules");
+  check("the page has Accounts, Ask all, Connect and Who handles what tabs", [...sheet.querySelectorAll(".zp-tabs [data-tab]")].map((b) => b.dataset.tab).join() === "accounts,council,connect,rules");
   check("it says there are no API keys", /No API keys/.test(sheet.textContent));
   check("it is honest about the sites' terms", /don't allow automated use/.test(sheet.textContent) && /never automatic/.test(sheet.textContent));
 
@@ -136,6 +137,46 @@ const acct = (over) => ({ id: "a1", label: "Work Claude", service: "claude", ser
   check("there is a rule for each kind of work", sheet.querySelectorAll("select[data-rule]").length === kinds.length);
   rule.value = "a3"; rule.dispatchEvent(new w.Event("change", { bubbles: true }));
   check("choosing who handles code sends the rule", sent("ai_account_rule").some((m) => m.args.kind === "code" && m.args.id === "a3"));
+  const fb = sheet.querySelector("input[data-fallback]");
+  check("the Backup brain switch is on by default and says what it does", !!fb && fb.checked && /Backup brain/.test(sheet.textContent) && /keys run out/.test(sheet.textContent));
+  fb.checked = false; fb.dispatchEvent(new w.Event("change", { bubbles: true }));
+  check("turning Backup brain off tells Zuvo", sent("ai_accounts_fallback").some((m) => m.args.on === false));
+  push({ type: "ai_accounts", kinds, services, fallback: false, accounts: [acct({}), acct({ id: "a3", label: "GPT", service: "chatgpt", service_name: "ChatGPT" })] });
+  await wait(5);
+  check("the switch follows the saved setting", !sheet.querySelector("input[data-fallback]").checked);
+
+  // ---- ask all (council)
+  push({ type: "ai_accounts", kinds, services, accounts: [acct({}), acct({ id: "a2", label: "Claude 2", default: false }),
+    acct({ id: "a3", label: "GPT", service: "chatgpt", service_name: "ChatGPT" })] });
+  click(sheet.querySelector('.zp-tabs [data-tab="council"]'));
+  await wait(5);
+  const picks = [...sheet.querySelectorAll("input[data-council]")];
+  check("Ask all lists every account and picks one per service", picks.length === 3
+    && picks.filter((x) => x.checked).map((x) => x.dataset.council).sort().join() === "a1,a3");
+  const q = sheet.querySelector("textarea[data-council-prompt]");
+  q.value = "Which laptop for video editing?";
+  click(sheet.querySelector('[data-act="council-ask"]'));
+  await wait(5);
+  check("Ask all sends one question to the picked accounts", sent("ai_council_ask").some((m) => m.args.prompt === "Which laptop for video editing?" && m.args.ids.join() === "a1,a3"));
+  check("each picked AI gets a column while it thinks", sheet.querySelectorAll(".acct-col.busy").length === 2 && sheet.querySelector('[data-act="council-ask"]').disabled);
+  push({ type: "ai_council", prompt: "Which laptop for video editing?", results: [
+    { id: "a1", label: "Work Claude", service: "claude", service_name: "Claude", text: "A MacBook Pro.", seconds: 8.2 },
+    { id: "a3", label: "GPT", service: "chatgpt", service_name: "ChatGPT", error: "GPT hit its limit.", seconds: 1 }] });
+  await wait(5);
+  check("the answers sit side by side with their time", sheet.querySelectorAll(".acct-col").length === 2 && /8\.2 s/.test(sheet.textContent) && /A MacBook Pro/.test(sheet.textContent));
+  check("an account that couldn't answer says why", /GPT hit its limit/.test(sheet.querySelector(".acct-col.bad").textContent));
+  check("Compare and merge needs two answers", !sheet.querySelector('[data-act="council-merge"]'));
+  push({ type: "ai_council", prompt: "Which laptop for video editing?", results: [
+    { id: "a1", label: "Work Claude", service: "claude", service_name: "Claude", text: "A MacBook Pro.", seconds: 8.2 },
+    { id: "a3", label: "GPT", service: "chatgpt", service_name: "ChatGPT", text: "An ASUS ProArt.", seconds: 6 }] });
+  await wait(5);
+  click(sheet.querySelector('[data-act="council-merge"]'));
+  await wait(5);
+  const chat = sockets[0].sent.filter((m) => m.type === "chat").pop();
+  check("Compare and merge hands both answers to Zuvo", !!chat && /Compare their answers/.test(chat.text) && /MacBook Pro/.test(chat.text) && /ASUS ProArt/.test(chat.text));
+  check("and closes the page so you see Zuvo's answer", sheet.hidden);
+  click(btn);
+  await wait(5);
   click(sheet.querySelector('.zp-tabs [data-tab="accounts"]'));
   await wait(5);
   click(sheet.querySelector('[data-act="ask-remove"][data-id="a3"]'));

@@ -522,7 +522,10 @@ class Agent:
                 plain = await asyncio.to_thread(friendly_errors.explain, str(e))
             except Exception:
                 plain = f"I can't reach my language model right now. {e}"
-            if friendly_errors.out_of_reach(str(e)):  # offline or out of free quota: say what still works
+            backup = await self._backup_brain(text) if friendly_errors.backup_worth(str(e)) else ""
+            if backup:  # the user's own AI account answered; still say what to fix when it's fixable
+                plain = backup if friendly_errors.out_of_reach(str(e)) else f"{backup}\n\n{plain}"
+            elif friendly_errors.out_of_reach(str(e)):  # offline or out of free quota: say what still works
                 plain = await asyncio.to_thread(instant.offline_reply, text)
             status, final = "error", plain
         except Exception as e:
@@ -589,6 +592,22 @@ class Agent:
         self._finish_learning(status)
         self._compact_history()
         await self.emit({"type": "state", "state": "idle"})
+
+    async def _backup_brain(self, text: str) -> str:
+        """No AI key can answer (quota, rejected key): the user's own AI account answers instead (ai_accounts.py,
+        "backup brain", on by default once an account is connected). Text only: nothing on the PC is done this way."""
+        try:
+            from . import ai_accounts
+
+            got = await asyncio.to_thread(ai_accounts.fallback_answer, text)
+        except Exception:
+            logger.debug("backup brain failed", exc_info=True)
+            return ""
+        if not got:
+            return ""
+        acct, reply = got
+        return (f"{reply.strip()}\n\n(My AI keys aren't answering right now, so your {acct['label']} account answered "
+                "this. I can't use the PC this way until a key works again.)")
 
     def _note_receipt_step(self, call: ToolCall, tool, result: ToolResult, undo_id: int | None) -> None:
         steps = getattr(self, "_receipt_steps", None)

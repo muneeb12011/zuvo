@@ -308,3 +308,149 @@ def test_the_hud_actions_are_allowed():
     allowed = next(typing.get_args(v) for v in vars(schemas).values() if "hotpatch_check" in typing.get_args(v))
     for name in ("ai_account_add", "ai_account_ask", "ai_account_open", "ai_account_rule", "ai_accounts_refresh"):
         assert name in allowed
+
+
+
+# ------------------------------------------------------------------ ask all (council)
+
+
+def _fake_ask(monkeypatch, answers: dict):
+    """ask() stand-in: label -> answer text, or an Exception to raise."""
+    def ask(acct_id, prompt, new_chat=False, timeout=0):
+        a = next(x for x in ai_accounts.accounts() if x["id"] == acct_id)
+        got = answers.get(a["label"], f"{a['label']} says hi")
+        if isinstance(got, BaseException):
+            raise got
+        return got
+
+    monkeypatch.setattr(ai_accounts, "ask", ask)
+
+
+def test_council_takes_one_account_per_service_defaults_first(site):
+    c1 = ai_accounts.add("claude", "Work Claude")
+    c2 = ai_accounts.add("claude", "Spare Claude")
+    g = ai_accounts.add("chatgpt", "GPT")
+    ai_accounts.update(c2["id"], default=True)
+    ids = [a["id"] for a in ai_accounts.council_choice()]
+    assert set(ids) == {c2["id"], g["id"]} and c1["id"] not in ids
+    assert [a["id"] for a in ai_accounts.council_choice([c1["id"], "gone"])] == [c1["id"]]
+    with pytest.raises(ai_accounts.AccountError):
+        ai_accounts.council_choice(["gone"])
+
+
+def test_council_asks_in_parallel_and_one_failure_does_not_sink_the_rest(site, monkeypatch):
+    import threading
+
+    ai_accounts.add("claude", "Work Claude")
+    ai_accounts.add("chatgpt", "GPT")
+    ai_accounts.add("gemini", "Gem")
+    both = threading.Barrier(3, timeout=5)  # all three must be asking at the same moment, or this times out
+
+    def ask(acct_id, prompt, new_chat=False, timeout=0):
+        both.wait()
+        a = next(x for x in ai_accounts.accounts() if x["id"] == acct_id)
+        if a["label"] == "Gem":
+            raise RuntimeError("websocket closed")
+        if a["label"] == "GPT":
+            raise ai_accounts.LimitReached("GPT hit its limit.")
+        return "42"
+
+    monkeypatch.setattr(ai_accounts, "ask", ask)
+    rows = {r["label"]: r for r in ai_accounts.ask_council("meaning of life?")}
+    assert rows["Work Claude"]["text"] == "42" and rows["GPT"]["error"] == "GPT hit its limit."
+    assert "stopped answering" in rows["Gem"]["error"] and all("seconds" in r for r in rows.values())
+    text = ai_accounts.council_text("meaning of life?", list(rows.values()))
+    assert text.startswith("Question: meaning of life?") and "--- Work Claude (Claude" in text and "(no answer:" in text
+
+
+def test_council_refuses_an_empty_question(site):
+    ai_accounts.add("claude")
+    with pytest.raises(ai_accounts.AccountError):
+        ai_accounts.ask_council("   ")
+
+
+def test_council_tool_names_accounts_and_reports_when_none_answer(site, monkeypatch):
+    ai_accounts.add("claude", "Work Claude")
+    ai_accounts.add("chatgpt", "GPT")
+    _fake_ask(monkeypatch, {"GPT": ai_accounts.AccountError("signed out")})
+    r = ai_accounts_tools.ask_ai_council("Which is faster?", accounts="work claude, gpt")
+    assert r.ok and "Work Claude says hi" in r.text and r.ui["type"] == "ai_council" and len(r.ui["results"]) == 2
+    assert not ai_accounts_tools.ask_ai_council("x", accounts="nobody").ok
+    _fake_ask(monkeypatch, {"Work Claude": ai_accounts.AccountError("a"), "GPT": ai_accounts.AccountError("b")})
+    r = ai_accounts_tools.ask_ai_council("x")
+    assert not r.ok and "None of the accounts" in r.text
+
+
+def test_council_tool_is_outside_content_and_found_from_words():
+    import re
+
+    from app.tools import REGISTRY, load_all
+
+    load_all()
+    assert guard.is_untrusted(REGISTRY["ask_ai_council"]) and not REGISTRY["ask_ai_council"].ui_thread
+    assert "ask_ai_council" in toolsets.BUILTIN_GROUPS["ai_accounts"]
+    for said in ("ask all my AIs which laptop to buy", "what do the AIs say about this", "compare my AIs on this"):
+        assert any(g == "ai_accounts" and re.search(p, said.lower()) for p, g in toolsets._KEYWORDS), said
+
+
+# ------------------------------------------------------------------ backup brain
+
+
+def test_backup_brain_is_on_by_default_and_can_be_switched_off(site, monkeypatch):
+    assert ai_accounts.fallback_answer("hi") is None  # no accounts: nothing to fall back to
+    ai_accounts.add("claude", "Work Claude")
+    _fake_ask(monkeypatch, {})
+    assert ai_accounts.fallback_on() and ai_accounts.payload()["fallback"] is True
+    acct, reply = ai_accounts.fallback_answer("hi")
+    assert acct["label"] == "Work Claude" and reply == "Work Claude says hi"
+    ai_accounts.set_fallback(False)
+    assert ai_accounts.fallback_answer("hi") is None and ai_accounts.payload()["fallback"] is False
+
+
+def test_backup_brain_moves_on_when_an_account_fails(site, monkeypatch):
+    ai_accounts.add("claude", "Work Claude")
+    ai_accounts.add("chatgpt", "GPT")
+    _fake_ask(monkeypatch, {"Work Claude": RuntimeError("window died")})
+    acct, reply = ai_accounts.fallback_answer("hi")
+    assert acct["label"] == "GPT"
+    _fake_ask(monkeypatch, {"Work Claude": RuntimeError("x"), "GPT": ai_accounts.LimitReached("y")})
+    assert ai_accounts.fallback_answer("hi") is None
+
+
+@pytest.mark.parametrize("message, worth", [
+    ("No AI provider is available right now. gemini: 429 quota exceeded | ollama: connection refused at localhost:11434", True),
+    ("No AI provider is available right now. groq: 401 invalid api key", True),
+    ("No AI provider is available right now. gemini: Can't reach the API (timed out) | groq: network is unreachable", False),
+    ("No AI provider is available right now. ollama: connection refused at 127.0.0.1:11434", False),
+])
+def test_backup_brain_is_not_tried_offline(message, worth):
+    from app import friendly_errors
+
+    assert friendly_errors.backup_worth(message) is worth
+
+
+def test_agent_backup_brain_says_who_answered(monkeypatch):
+    import asyncio
+
+    from app import agent
+
+    monkeypatch.setattr(ai_accounts, "fallback_answer", lambda text: ({"label": "Work Claude"}, " Paris. "))
+    out = asyncio.run(agent.Agent._backup_brain(object.__new__(agent.Agent), "capital of France?"))
+    assert out.startswith("Paris.") and "your Work Claude account answered" in out
+    monkeypatch.setattr(ai_accounts, "fallback_answer", lambda text: None)
+    assert asyncio.run(agent.Agent._backup_brain(object.__new__(agent.Agent), "x")) == ""
+
+    def boom(text):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(ai_accounts, "fallback_answer", boom)
+    assert asyncio.run(agent.Agent._backup_brain(object.__new__(agent.Agent), "x")) == ""
+
+
+def test_the_new_hud_actions_are_allowed():
+    import typing
+
+    from app import schemas
+
+    allowed = next(typing.get_args(v) for v in vars(schemas).values() if "hotpatch_check" in typing.get_args(v))
+    assert "ai_council_ask" in allowed and "ai_accounts_fallback" in allowed

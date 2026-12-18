@@ -138,10 +138,11 @@ def _load() -> dict:
         if isinstance(data, dict):
             data.setdefault("accounts", [])
             data.setdefault("rules", {})
+            data.setdefault("fallback", True)
             return data
     except Exception:
         pass
-    return {"accounts": [], "rules": {}}
+    return {"accounts": [], "rules": {}, "fallback": True}
 
 
 def _save(data: dict) -> None:
@@ -653,6 +654,98 @@ def ask_best(prompt: str, account: str = "", kind: str = "", new_chat: bool = Fa
     raise last_error or AccountError("None of your AI accounts could answer.")
 
 
+# ------------------------------------------------------------------ ask them all at once ("council")
+
+
+def council_choice(ids: list[str] | None = None, limit: int = 4) -> list[dict]:
+    """The accounts for one question to several AIs: the ones picked, else one per service (its default first)."""
+    items = accounts()
+    if not items:
+        raise AccountError("No AI accounts yet. Add one in the AI Accounts section.")
+    if ids:
+        picked = [a for a in items if a["id"] in ids]
+        if not picked:
+            raise AccountError("None of those accounts are in the list any more.")
+        return picked[:limit]
+    out: list[dict] = []
+    for a in sorted(items, key=lambda a: not a.get("default")):
+        if a["service"] not in {x["service"] for x in out}:
+            out.append(a)
+    return out[:limit]
+
+
+def ask_council(prompt: str, ids: list[str] | None = None, new_chat: bool = True,
+                timeout: float = ASK_TIMEOUT) -> list[dict]:
+    """The same question to several accounts at once (each in its own window, in parallel). One result per account:
+    {id, label, service, service_name, text | error, seconds}. An account that fails doesn't stop the others."""
+    import concurrent.futures as cf
+
+    picked = council_choice(ids)
+
+    def one(a: dict) -> dict:
+        t = time.monotonic()
+        row = {"id": a["id"], "label": a["label"], "service": a["service"], "service_name": SERVICES[a["service"]]["name"]}
+        try:
+            row["text"] = ask(a["id"], prompt, new_chat=new_chat, timeout=timeout)
+        except AccountError as e:
+            row["error"] = str(e)
+        except Exception as e:  # a window that died mid-answer must not sink the other answers
+            logging.getLogger(__name__).warning("council: %s failed: %s", a["id"], e)
+            row["error"] = "Its window stopped answering. Open it from AI Accounts to check."
+        row["seconds"] = round(time.monotonic() - t, 1)
+        return row
+
+    if not (prompt or "").strip():
+        raise AccountError("There's nothing to ask.")
+    with cf.ThreadPoolExecutor(max_workers=len(picked), thread_name_prefix="ai-council") as pool:
+        return list(pool.map(one, picked))
+
+
+def council_text(prompt: str, results: list[dict], limit: int = 3500) -> str:
+    """The answers side by side as text, for the model (or the user) to compare and merge."""
+    parts = [f"Question: {prompt.strip()[:600]}"]
+    for r in results:
+        head = f"--- {r['label']} ({r['service_name']}, {r.get('seconds', 0)} s)"
+        body = r.get("text") or f"(no answer: {r.get('error', 'unknown')})"
+        parts.append(f"{head}\n{body.strip()[:limit]}")
+    return "\n\n".join(parts)
+
+
+# ------------------------------------------------------------------ backup brain
+
+
+def fallback_on() -> bool:
+    return bool(_load().get("fallback", True))
+
+
+def set_fallback(on: bool) -> bool:
+    with _lock:
+        data = _load()
+        data["fallback"] = bool(on)
+        _save(data)
+    _push()
+    return bool(on)
+
+
+def fallback_answer(text: str, timeout: float = 90.0) -> tuple[dict, str] | None:
+    """When no AI key can be reached (offline is different: then the websites can't be reached either), answer the
+    user's message with their own default account instead of saying "I can't think right now". None = not possible."""
+    text = (text or "").strip()
+    if not text or not fallback_on() or not accounts():
+        return None
+    try:
+        order = choose(kind="chat")
+    except AccountError:
+        return None
+    for acct in order:
+        try:
+            return acct, ask(acct["id"], text, timeout=timeout)
+        except Exception as e:  # limit, signed out, a dead window: try the next service, never raise into the agent
+            logging.getLogger(__name__).info("backup brain: %s didn't answer: %s", acct["id"], e)
+            continue
+    return None
+
+
 # ------------------------------------------------------------------ what the HUD shows
 
 
@@ -675,7 +768,7 @@ def public() -> list[dict]:
 
 
 def payload() -> dict:
-    return {"type": "ai_accounts", "accounts": public(), "kinds": list(KINDS),
+    return {"type": "ai_accounts", "accounts": public(), "kinds": list(KINDS), "fallback": fallback_on(),
             "services": [{"id": k, "name": v["name"]} for k, v in SERVICES.items()]}
 
 

@@ -120,6 +120,15 @@ def out_of_reach(message: str) -> bool:
     return kinds <= {"network", "quota", "local"} and bool(kinds & {"network", "quota"})
 
 
+def backup_worth(message: str) -> bool:
+    """The AI keys failed for a reason other than the connection (quota, a rejected or missing key, a retired model):
+    the user's own AI account can still answer in their place (ai_accounts.fallback_answer). Offline it can't, so
+    no one waits for a website that won't load."""
+    failures = split_failures(message)
+    kinds = {_kind(text) for _, text in failures} or {_kind(message)}
+    return not kinds <= {"network", "local"}
+
+
 def explain(message: str, online: Callable[[], bool] = internet_up) -> str:
     """One or two plain sentences for a ProviderError message."""
     failures = split_failures(message)

@@ -68,6 +68,38 @@ def ask_ai_account(prompt: str, account: str = "", kind: str = "", new_chat: boo
 
 
 @tool(
+    "ask_ai_council",
+    "Ask the SAME question to several of the user's own AI web accounts at once (ChatGPT, Claude, Gemini...; one "
+    "per service unless `accounts` names them) and get every answer back side by side. Use when the user says 'ask "
+    "all my AIs', 'what do ChatGPT and Claude each say', 'compare the AIs', 'council'. Then tell the user where they "
+    "agree, where they differ, and the best combined answer. Put everything the other AIs need into `prompt`.",
+    {
+        "prompt": {"type": "string", "description": "The full question for every AI"},
+        "accounts": {"type": "string", "description": "Optional: comma-separated labels or services to ask; empty = one per service"},
+    },
+    ["prompt"],
+    category="ai_accounts",
+)
+def ask_ai_council(prompt: str, accounts: str = "") -> ToolResult:
+    ids = []
+    for name in [x.strip() for x in (accounts or "").split(",") if x.strip()]:
+        a = ai_accounts.get(name)
+        if a is None:
+            return ToolResult(f"I couldn't tell which account '{name}' is.", ok=False)
+        ids.append(a["id"])
+    try:
+        results = ai_accounts.ask_council(prompt, ids or None)
+    except ai_accounts.AccountError as e:
+        return ToolResult(str(e), ok=False)
+    answered = sum(1 for r in results if r.get("text"))
+    if not answered:
+        return ToolResult("None of the accounts could answer:\n" + "\n".join(f"{r['label']}: {r.get('error')}" for r in results),
+                          ok=False)
+    return ToolResult(ai_accounts.council_text(prompt, results),
+                      ui={"type": "ai_council", "prompt": prompt[:600], "results": results})
+
+
+@tool(
     "read_ai_account",
     "Read the latest answer in one of the user's AI web accounts, as it is on the page now (for 'what did Claude "
     "say', 'read my ChatGPT's last answer'). `account` is its label or service.",

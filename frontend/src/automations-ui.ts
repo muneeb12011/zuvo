@@ -166,6 +166,26 @@ function oaCard(s: OaSystem): string {
 </article>`;
 }
 
+/** One line of chips for the systems that still need something, so setup is one click from the top. */
+/** The serif headline at the top of each tab (the Today tab writes its own in today-ui.ts). */
+function oaHero(eyebrow: string, line: string): string {
+  return `<div class="tdy-hero"><span class="tdy-date">${oaEsc(eyebrow)}</span><p class="tdy-head">${line}</p></div>`;
+}
+
+function oaSystemsHero(d: OaPayload): string {
+  const ready = d.systems.filter((s) => s.state === "ready" || s.state === "on").length;
+  const setup = d.systems.filter((s) => s.state === "setup").length;
+  const on = !!d.autopilot.settings?.on;
+  return oaHero("Your office systems", `<em>${ready} of ${d.systems.length}</em> systems are ready${setup ? `, ${setup} still need${setup === 1 ? "s" : ""} you` : ""}, and the autopilot is <em>${on ? "on" : "off"}</em>.`);
+}
+
+function oaNeeds(d: OaPayload): string {
+  const need = d.systems.filter((s) => s.state === "setup" && s.setup_say);
+  if (!need.length) return "";
+  return `<div class="oa-needs"><span class="oa-needs-label">Needs you</span>${need.map((s) =>
+    `<button type="button" data-act="setup-chip" data-id="${oaEsc(s.id)}"><span class="zp-icon">${oaIcon(s.id)}</span>${oaEsc(s.title)}</button>`).join("")}</div>`;
+}
+
 function oaSystemsHtml(d: OaPayload): string {
   const q = oaUi.filter.trim().toLowerCase();
   const shown = d.systems.filter((s) => !q || `${s.title} ${s.blurb} ${s.group}`.toLowerCase().includes(q));
@@ -202,7 +222,8 @@ function oaAutopilotHtml(d: OaPayload): string {
   const log = d.autopilot.log.length
     ? `<ol class="zp-log oa-wide">${d.autopilot.log.map((l) => `<li class="${l.alert ? "alert" : ""}"><time title="${oaEsc(l.when)}">${oaEsc(oaWhen(l.when))}</time><span>${oaEsc(l.text.replace(/^ALERT /, ""))}</span></li>`).join("")}</ol>`
     : `<div class="zp-empty"><b>Nothing yet.</b><span>When a bank statement or attendance export lands in ${oaEsc(folders)}, the autopilot handles it and it shows here.</span></div>`;
-  return `
+  const hero = oaHero("Autopilot", s.on ? `The autopilot is <em>on</em>, watching ${oaEsc(folders)}.` : `The autopilot is <em>off</em>. Switch it on and new files handle themselves.`);
+  return `${hero}
 <section class="zp-panel">
   ${oaSwitch("on", "Autopilot", `Watches ${folders} for new bank statements and attendance exports, every minute.`, !!s.on)}
   ${oaSwitch("auto_apply", "Record sure bank matches", "A payment that matches exactly one invoice is recorded by itself. Anything unsure waits for you.", !!s.auto_apply)}
@@ -221,10 +242,14 @@ function oaJobsHtml(d: OaPayload): string {
   const batches = d.batches.length
     ? d.batches.map((b) => {
       const pct = b.rows ? Math.round((b.done / b.rows) * 100) : 0;
-      return `<div class="zp-row"><div><b>${oaEsc(b.name || b.id)}</b><span>${b.done} of ${b.rows} entered</span></div><div class="zp-bar" title="${pct}%"><i style="width:${pct}%"></i></div></div>`;
+      return `<div class="zp-row"><div><b>${oaEsc(b.name || b.id)}</b><span>${b.done} of ${b.rows} entered</span></div><div class="zp-bar" title="${pct}%"><i style="width:${pct}%"></i></div><b class="oa-pct">${pct}%</b></div>`;
     }).join("")
     : `<p class="zp-hint">No batches yet.</p>`;
-  return `<section class="zp-group"><h3>Saved jobs</h3>${books}</section><section class="zp-group"><h3>Recent data entry batches</h3>${batches}</section>`;
+  const runs = d.playbooks.reduce((a, p) => a + (Number(p.runs) || 0), 0);
+  const hero = oaHero("Saved jobs & history", d.playbooks.length
+    ? `<em>${d.playbooks.length} saved job${d.playbooks.length === 1 ? "" : "s"}</em>, run ${runs} time${runs === 1 ? "" : "s"}. One click repeats each with no thinking.`
+    : `Nothing saved yet. Finish a job, then say <em>“save that as …”</em>`);
+  return `${hero}<section class="zp-group"><h3>Saved jobs</h3>${books}</section><section class="zp-group"><h3>Recent data entry batches</h3>${batches}</section>`;
 }
 
 function oaRender() {
@@ -247,7 +272,7 @@ function oaRender() {
   if (oaUi.tab === "systems") {
     const focused = document.activeElement as HTMLInputElement | null;
     const hadFilter = !!focused?.matches?.("input[data-filter]");
-    body.innerHTML = `${oaStats(d)}<div class="zp-search"><input type="search" data-filter placeholder="Find a system… (invoice, payroll, sheets)" value="${oaEsc(oaUi.filter)}"></div><div id="autoSystems">${oaSystemsHtml(d)}</div>`;
+    body.innerHTML = `${oaSystemsHero(d)}${oaStats(d)}${oaNeeds(d)}<div class="zp-search"><input type="search" data-filter placeholder="Find a system… (invoice, payroll, sheets)" value="${oaEsc(oaUi.filter)}"></div><div id="autoSystems">${oaSystemsHtml(d)}</div>`;
     if (hadFilter) body.querySelector<HTMLInputElement>("input[data-filter]")?.focus();
   } else if (oaUi.tab === "autopilot") {
     body.innerHTML = oaAutopilotHtml(d);
@@ -276,11 +301,14 @@ function oaClick(e: Event) {
     case "close": oaClose(); return;
     case "run-now": oaAct("autopilot_run_now"); b.disabled = true; b.textContent = "Checking…"; return;
     case "start":
-    case "setup": {
-      const text = oaStartText(b.dataset.sys || "", b.dataset.act === "setup" ? null : Number(b.dataset.i || 0));
+    case "setup":
+    case "setup-chip": {
+      const text = b.dataset.act === "setup-chip" ? oaStartText(b.dataset.id || "", null)
+        : oaStartText(b.dataset.sys || "", b.dataset.act === "setup" ? null : Number(b.dataset.i || 0));
       if (!text) return;
       oaClose();
       if (text === "@open:ai-accounts") { if (typeof acctOpen === "function") acctOpen(); return; }
+      if (text === "@open:ai-council") { if (typeof acctOpen === "function") acctOpen("council"); return; }
       if (text === "@open:re-lab") { oaLabOpen(); return; }
       submitText(text, false);
       return;

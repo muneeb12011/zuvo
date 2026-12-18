@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Reverse engineering", "Experimental")
+GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Reverse engineering", "Your AIs")
 
 
 def _safe(fn: Callable, default):
@@ -95,6 +95,13 @@ def _relab() -> dict:
     return relab.status()
 
 
+def _ais() -> dict:
+    from . import ai_accounts
+
+    items = ai_accounts.accounts()
+    return {"count": len(items), "services": len({a["service"] for a in items}), "fallback": ai_accounts.fallback_on()}
+
+
 def _log(n: int = 14) -> list[dict]:
     from .smallbiz import autopilot
 
@@ -116,6 +123,7 @@ def systems(snap: dict | None = None) -> list[dict]:
         "business": _safe(_business, {}), "autopilot": _safe(_autopilot, {}), "drafts": _safe(_drafts, 0),
         "staff": _safe(_staff, 0), "apps": _safe(_apps, []), "places": _safe(_places, False),
         "hunt": _safe(_hunt, {}), "remote": _safe(_remote, {}), "relab": _safe(_relab, {}),
+        "ais": _safe(_ais, {}),
     }
     biz = s.get("business") or {}
     auto = s.get("autopilot") or {}
@@ -128,6 +136,8 @@ def systems(snap: dict | None = None) -> list[dict]:
     remote = s.get("remote") or {}
     lab = s.get("relab") or {}
     lab_tools = int(lab.get("tools") or 0)
+    ais = s.get("ais") or {}
+    n_ais = int(ais.get("count") or 0)
     hunt_status = (f"Last hunt: {hunt.get('total', 0)} leads · {hunt.get('contacted', 0)} contacted · "
                    f"{hunt.get('replied', 0) + hunt.get('won', 0)} replied") if hunt.get("total") else ""
     windows = sys.platform == "win32"
@@ -223,10 +233,17 @@ def systems(snap: dict | None = None) -> list[dict]:
                  "Linked, starts with Zuvo" if lab.get("linked") else "Not set up yet"),
              setup="" if lab_tools else "One click: Zuvo downloads the signed lab and sets it up (a minute or two).",
              setup_say="Set up my reverse engineering lab with link_re_lab, then tell me what it can do."),
-        item("ai_accounts", "AI Accounts (experimental)", "Experimental",
-             "Use your own ChatGPT, Claude or Gemini website accounts from Zuvo. Their terms don't allow automated use, "
-             "so an account can be limited; AI keys in Settings are the safe way.",
-             [_start("Open AI Accounts", "@open:ai-accounts")], state="off", status="Experimental, off unless you add an account"),
+        item("ai_accounts", "AI Accounts: all your AIs in one place", "Your AIs",
+             "Your own ChatGPT, Claude, Gemini and other accounts, free or paid, no API keys. Ask one, ask all of them "
+             "at once and compare, and let them answer when your AI keys run out.",
+             [_start("Open AI Accounts", "@open:ai-accounts"),
+              _start("Ask all my AIs", "@open:ai-council")],
+             state="on" if n_ais else "off",
+             status=(f"{n_ais} account{'s' if n_ais != 1 else ''} on {ais.get('services', 0)} "
+                     f"service{'s' if ais.get('services', 0) != 1 else ''} · backup brain "
+                     f"{'on' if ais.get('fallback', True) else 'off'}") if n_ais else "No accounts yet",
+             setup="" if n_ais else "Connect a ChatGPT, Claude or Gemini account: sign in once in its own window.",
+             setup_say="" if n_ais else "@open:ai-accounts"),
     ]
     return out
 
