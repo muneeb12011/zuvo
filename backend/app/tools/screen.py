@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import ImageDraw, ImageFont
 
-from .. import actuator, aim, background, capture, grounding, pixel_eyes, uia, winapi
+from .. import actuator, aim, background, capture, grounding, pixel_eyes, uia, window_fix, winapi
 from . import ToolResult, tool
 
 STATE: dict[str, Any] = {"frame": None, "elements": [], "deferred": False, "goal": "", "clicks": []}
@@ -210,6 +210,7 @@ def to_pixels(x: float, y: float, size: tuple[int, int]) -> tuple[float, float, 
 def _point(x, y, kind: str = "click") -> tuple[tuple[int, int], str]:
     """Model point -> where to send the cursor, checked against the screen, the target window and Zuvo's own
     window, with the calibration applied and the click logged (grounding.resolve). Raises OffScreen."""
+    _settle()
     f = _frame()
     r = grounding.resolve(x, y, f, getattr(f, "target", None), kind)
     return r.send, r.note
@@ -290,26 +291,70 @@ def stale_target(was, now) -> str:
             f"(now '{now.name or now.control_type}'). Look at the new screenshot and pick the control again.")
 
 
+def _settle() -> None:
+    """The window the screenshot was taken of was minimised since: restore it before acting (window_fix)."""
+    f = STATE.get("frame")
+    target = getattr(f, "target", None) if f is not None else None
+    if target is not None:
+        window_fix.restore(target)
+
+
+def _refuse(verb: str, e: Exception) -> ToolResult:
+    """A refused action. When the window changed under it, the refusal carries a fresh screenshot, so the next
+    step is planned on the real screen instead of costing another round trip to look."""
+    if not isinstance(e, grounding.WindowChanged):
+        return ToolResult(f"{verb}: {e}", ok=False)
+    was = STATE.get("deferred")
+    STATE["deferred"] = False
+    try:
+        res = _observe(f"{verb}: {e} The new screenshot is below: pick the target again from it.")
+    except Exception:
+        return ToolResult(f"{verb}: {e}", ok=False)
+    finally:
+        STATE["deferred"] = was
+    res.ok = False
+    return res
+
+
 def _element_point(el, kind: str = "click_element") -> tuple[int, int]:
-    """A numbered control's point (already desktop pixels), checked like a click."""
+    """A numbered control's point (already desktop pixels), checked like a click. The window was minimised: it is
+    restored first. It moved: the control moves with it. It was resized or maximised: the control is found again
+    in the live window (window_fix.relocate), or the click is refused with WindowChanged."""
     f = STATE.get("frame")
     target = getattr(f, "target", None) if f is not None else None
     x, y = el.center
+    STATE.pop("hit_note", None)
     if target is not None:
-        now = grounding._window_now(target)
+        now = window_fix.restore(target)
+        if now is not None and window_fix.is_down(now):
+            reason = f"'{target.title}' is minimized and didn't come back. Take a new screenshot."
+            grounding.log_refused(kind, (x, y), None, reason)
+            raise grounding.WindowChanged(reason)
         if now is not None and tuple(now.rect) != tuple(target.rect):
             r0, r1 = target.rect, tuple(int(v) for v in now.rect)
             if (r0[2] - r0[0], r0[3] - r0[1]) != (r1[2] - r1[0], r1[3] - r1[1]):
-                reason = f"'{target.title}' changed size since the screenshot. Take a new screenshot."
-                grounding.log_refused(kind, (x, y), None, reason)
-                raise OffScreen(reason)
-            x, y = x + r1[0] - r0[0], y + r1[1] - r0[1]
+                try:
+                    live = uia.interactive_elements()
+                except Exception:
+                    live = []
+                found = window_fix.relocate(el, r0, r1, live)
+                if found is None:
+                    reason = f"'{target.title}' changed size since the screenshot. Take a new screenshot."
+                    grounding.log_refused(kind, (x, y), None, reason)
+                    raise grounding.WindowChanged(reason)
+                el = found  # already at its live place: no shift
+                x, y = el.center
+                STATE["hit_note"] = " The window was resized since the screenshot; I found the control again."
+            else:
+                x, y = x + r1[0] - r0[0], y + r1[1] - r0[1]
             target = grounding.Target(target.hwnd, target.pid, target.title, r1, target.app)
     dx, dy = x - el.center[0], y - el.center[1]  # the window moved: shift the control with it
     moved = uia.Element(getattr(el, "id", 0), getattr(el, "name", ""), getattr(el, "control_type", ""),
                         (el.rect[0] + dx, el.rect[1] + dy, el.rect[2] + dx, el.rect[3] + dy), getattr(el, "aid", ""))
     view = tuple(target.rect) if target is not None else None
-    x, y, STATE["hit_note"] = hit_point(moved, view)
+    resized = STATE.pop("hit_note", "")
+    x, y, hit = hit_point(moved, view)
+    STATE["hit_note"] = (resized if "resized" in resized else "") + hit
     why = grounding.check_point(x, y, target)
     if why:
         grounding.log_refused(kind, (x, y), None, why)
@@ -376,7 +421,7 @@ def click_element(id: int, button: str = "left", double: bool = False) -> ToolRe
     try:
         x, y = _element_point(match)
     except OffScreen as e:
-        return ToolResult(f"Not clicked: {e}", ok=False)
+        return _refuse("Not clicked", e)
     actuator.click(x, y, button=button, clicks=2 if double else 1, checked=True)
     return _observe(f"Clicked [{id}] {match.control_type} '{match.name}'.{STATE.pop('hit_note', '')}")
 
@@ -400,11 +445,12 @@ def click(x: int, y: int, button: str = "left", double: bool = False) -> ToolRes
     why = repeat_refusal(x, y)
     if why:
         return ToolResult(why, ok=False)
+    _settle()
     f = _frame()
     try:
         r = grounding.resolve(x, y, f, getattr(f, "target", None), "click")
     except OffScreen as e:
-        return ToolResult(f"Not clicked: {e}", ok=False)
+        return _refuse("Not clicked", e)
     (sx, sy), note = r.send, r.note
     snapped = _snap(r.physical, f)
     if snapped.element is not None:
@@ -489,7 +535,7 @@ def click_text(text: str, nth: int | None = None, kind: str = "", button: str = 
     try:
         x, y = _element_point(el, "click_text")
     except OffScreen as e:
-        return ToolResult(f"Not clicked: {e}", ok=False)
+        return _refuse("Not clicked", e)
     actuator.click(x, y, button=button, clicks=2 if double else 1, checked=True)
     more = ""
     if len(ties) > 1 and nth is None:
@@ -558,7 +604,7 @@ def type_text(text: str, element_id: int | None = None, press_enter: bool = Fals
             try:
                 pos = _element_point(match, "type_text")
             except OffScreen as e:
-                return ToolResult(f"Not typed: {e}", ok=False)
+                return _refuse("Not typed", e)
             actuator.click(*pos, checked=True)
             time.sleep(0.15)
     actuator.type_text(text)
@@ -683,7 +729,7 @@ def scroll(amount: int, x: int | None = None, y: int | None = None) -> ToolResul
         try:
             pos, _ = _point(x, y, "scroll")
         except OffScreen as e:
-            return ToolResult(f"Not scrolled: {e}", ok=False)
+            return _refuse("Not scrolled", e)
     else:
         pos = (None, None)
     actuator.scroll(int(amount) * 120, *pos, checked=pos[0] is not None)
@@ -704,7 +750,7 @@ def drag(x1: int, y1: int, x2: int, y2: int) -> ToolResult:
         a, n1 = _point(x1, y1, "drag")
         b, n2 = _point(x2, y2, "drag")
     except OffScreen as e:
-        return ToolResult(f"Not dragged: {e}", ok=False)
+        return _refuse("Not dragged", e)
     actuator.drag(*a, *b, checked=True)
     return _observe("Dragged." + (n1 or n2))
 

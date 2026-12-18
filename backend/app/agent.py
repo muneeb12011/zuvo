@@ -44,6 +44,7 @@ from . import (
     friendly_errors,
     grounding,
     guard,
+    instant,
     languages,
     latency,
     memories,
@@ -466,8 +467,12 @@ class Agent:
             memory.add_turn("user", text + attached_label)
         # Rank long-term memories for this request off the event loop (a local embedding call can take a moment);
         # the system prompt then reads the cached block on every step of the run.
-        block = await asyncio.get_running_loop().run_in_executor(self._io_pool, memories.prompt_block, text)
-        await self._note_recalled("saved memories", block)
+        # Instant answers (instant.py): "hi", the time, a sum, a conversion, the battery. No model, no internet, and no
+        # memory lookup either, so they come back in milliseconds online or offline.
+        quick = instant.answer(text) if not pictures and not files and not self._automated else None
+        if quick is None:
+            block = await asyncio.get_running_loop().run_in_executor(self._io_pool, memories.prompt_block, text)
+            await self._note_recalled("saved memories", block)
         if not self._automated:
             try:  # how a similar task went before (procedures.py): the route that worked and what to avoid
                 self._proc = await asyncio.get_running_loop().run_in_executor(self._io_pool, procedures.find, text)
@@ -484,8 +489,8 @@ class Agent:
         self.trace = perf.RunTrace(run_id, text)
         self._compiled: dict | None = None
         try:
-            routed = None
-            if not pictures and not files and not self._automated_compiled_off():
+            routed = quick
+            if routed is None and not pictures and not files and not self._automated_compiled_off():
                 routed = await self._run_compiled(text, run_id)
             if routed is not None:
                 final, answered_in_history = routed, False
@@ -517,6 +522,8 @@ class Agent:
                 plain = await asyncio.to_thread(friendly_errors.explain, str(e))
             except Exception:
                 plain = f"I can't reach my language model right now. {e}"
+            if friendly_errors.out_of_reach(str(e)):  # offline or out of free quota: say what still works
+                plain = await asyncio.to_thread(instant.offline_reply, text)
             status, final = "error", plain
         except Exception as e:
             logger.exception("Agent run %s crashed", run_id)

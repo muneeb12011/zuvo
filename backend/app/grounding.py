@@ -55,6 +55,10 @@ class OutOfBounds(ValueError):
     """The point can't be clicked; the message says why in words the model can act on."""
 
 
+class WindowChanged(OutOfBounds):
+    """The target window was minimised, closed or resized since the screenshot: the old points are stale."""
+
+
 # ------------------------------------------------------------------ monitors
 
 
@@ -644,12 +648,12 @@ def resolve(x: float, y: float, frame, target: Target | None = None, kind: str =
         if target is not None:
             now = _window_now(target)
             if now is None or getattr(now, "minimized", False) or tuple(now.rect) == (0, 0, 0, 0):
-                raise OutOfBounds(f"The window '{target.title}' is gone or minimized since the screenshot. Take a new screenshot.")
+                raise WindowChanged(f"The window '{target.title}' is gone or minimized since the screenshot. Take a new screenshot.")
             r0, r1 = target.rect, tuple(int(v) for v in now.rect)
             if r0 != r1:
                 same_size = (r0[2] - r0[0], r0[3] - r0[1]) == (r1[2] - r1[0], r1[3] - r1[1])
                 if not same_size:
-                    raise OutOfBounds(
+                    raise WindowChanged(
                         f"'{target.title}' changed size since the screenshot, so its contents moved. Take a new screenshot."
                     )
                 if inside(px, py, r0):

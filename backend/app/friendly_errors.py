@@ -112,6 +112,14 @@ def _any_online_key() -> bool:
         return True
 
 
+def out_of_reach(message: str) -> bool:
+    """True when no AI could answer only because of the connection or used-up free limits (nothing to fix in
+    Settings): Zuvo then answers in offline mode (instant.offline_reply) instead of with an error."""
+    failures = split_failures(message)
+    kinds = {_kind(text) for _, text in failures} or {_kind(message)}
+    return kinds <= {"network", "quota", "local"} and bool(kinds & {"network", "quota"})
+
+
 def explain(message: str, online: Callable[[], bool] = internet_up) -> str:
     """One or two plain sentences for a ProviderError message."""
     failures = split_failures(message)

@@ -228,6 +228,25 @@ def _is_light(model: str) -> bool:
     return bool(_LIGHT.search(model or ""))
 
 
+def _thinking_budget(model: str) -> int | None:
+    """How long a Gemini 2.5 model may think on this call, in tokens (None = the model's own default).
+
+    Gemini 2.5 Flash thinks by default, on every call: on the free tier that is the "thinking, thinking" pause
+    before a simple step. Routine (fast-tier) steps don't think at all, ordinary steps think briefly, and hard steps
+    the speed engine sends to the strong tier keep the model's own budget. 2.5 Pro can't switch thinking off, so it
+    is left alone."""
+    m = (model or "").lower()
+    if not m.startswith("gemini-2.5-flash"):
+        return None
+    pick = MODEL_PICK.get() or {}
+    tier = pick.get("tier")
+    if tier == "strong":
+        return None
+    if tier == "fast":
+        return 0
+    return 0 if "lite" in m else 512
+
+
 def _fast_call() -> bool:
     """This call is a routine step the speed engine gave to the fast (light) tier on purpose."""
     pick = MODEL_PICK.get()
@@ -546,6 +565,8 @@ class GeminiProvider:
             if model.startswith("gemini-3") and model not in self._no_thinking_cfg:
                 # A voice assistant needs answers in seconds; low thinking keeps Gemini 3 snappy.
                 payload["generationConfig"] = {"thinkingConfig": {"thinkingLevel": "low"}}
+            elif model not in self._no_thinking_cfg and (budget := _thinking_budget(model)) is not None:
+                payload["generationConfig"] = {"thinkingConfig": {"thinkingBudget": budget}}
             url = f"{_GEMINI_API}/models/{model}:generateContent"
             resp = None
             for attempt in range(3):

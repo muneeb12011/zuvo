@@ -202,6 +202,17 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     is open, follows the activity switch, never shows email addresses from titles; titles are untrusted (guard).
     Actions automation_idea_dismiss, automation_ideas.
   - Tests: test_receipts.py (6), test_automine.py (8), ui-test/receipt.test.js (19 checks).
+- 2026-12-18: patch 11 (not yet shipped), speed and clicks:
+  - Instant answers (instant.py): whole-message small talk, time/date, sums, percent-of, unit and temperature
+    conversions, battery and disk are answered in code before any model call (Urdu in Urdu mode). JARVIS_INSTANT=off.
+  - Offline mode: when every provider failed only on network or quota (friendly_errors.out_of_reach), the reply is
+    instant.offline_reply (what still works, plus matching saved facts) instead of an error.
+  - Gemini 2.5 Flash thinking budget (providers._thinking_budget): 0 on fast-tier steps and on Flash-Lite, 512 on
+    ordinary steps, the model's own budget on strong-tier steps. This was the "thinking, thinking" pause.
+  - Window changes (window_fix.py): a target window minimised since the screenshot is restored first; resized or
+    maximised: numbered controls are found again in the live window (AutomationId, then label + type, never guessed
+    between look-alikes); otherwise the refusal (grounding.WindowChanged) carries a fresh screenshot.
+  - Tests: test_instant.py (31), test_window_fix.py (8).
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

@@ -43,7 +43,7 @@ def test_plain_chat_reply():
 
     async def go():
         a = make_agent([AssistantTurn("Good evening.", provider="fake")], events)
-        await a.submit("hello")
+        await a.submit("tell me something nice")
         await a.task
         return a
 

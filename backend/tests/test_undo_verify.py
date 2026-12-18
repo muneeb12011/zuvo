@@ -160,7 +160,7 @@ def test_no_self_check_for_simple_answers():
 
     async def go():
         a = Agent(emit, brain=brain)
-        await a.submit("what time is it")
+        await a.submit("what time is it in Tokyo")
         await a.task
 
     asyncio.run(go())
