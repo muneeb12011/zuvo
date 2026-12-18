@@ -39,6 +39,15 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
                               r"(?: (?:rupay|rupaye|rupees|rs))?(?: (?:udhaa?r|udhar))? (?:likh do|likh lo|likho|likhdo|daal do|dal do|add kar do)$", re.I)),
     ("khata_got", re.compile(r"^(?P<name>[a-z][a-z .']{1,30}?) ne (?P<amt>\d[\d,]*(?:\.\d+)?(?: ?(?:k|hazar|hazaar|lakh|lac))?)(?: (?:rupay|rupaye|rupees|rs))?"
                              r" (?:de diye|dey diye|diye|diay|de diya|jama (?:karwa|kara) diye|wapas kar diye|wapas diye|paid|pay kar diye)$", re.I)),
+    # Today / khata questions: answered from local data, no model needed
+    ("ledger", re.compile(r"^(?:aaj ka hisaa?b(?: kitaab)?|aaj ka kaam|aaj kya kiya|aaj kya kya kiya|today'?s (?:ledger|work|report)|"
+                          r"what did you do today|what have you done today|time saved(?: today)?)\??$", re.I)),
+    ("khata_list", re.compile(r"^(?:kis kis (?:ka|ke|ki) (?:udhaa?r|udhar|paise) (?:baqi|baaki|reh ?ta|rehta) hai|kis kis ne (?:paise )?dene hain|"
+                              r"(?:mera |poora |pura )?khata dikhao|udhaa?r (?:ki )?list|who owes(?: me)?(?: money)?|show (?:my |the )?khata)\??$", re.I)),
+    ("khata_one", re.compile(r"^(?P<name>[a-z][a-z .']{1,30}?) (?:ka|ke|ki) (?:khata|hisaa?b|balance|udhaa?r|udhar)(?: (?:kitna|kya) (?:hai|hy|he))?"
+                             r"(?: dikhao| batao)?\??$", re.I)),
+    ("khata_undo", re.compile(r"^(?:khata (?:ki )?(?:last|pichli|aakhri) entry (?:wapas|cancel|hata do|mita do)|undo (?:the )?(?:last )?khata(?: entry)?|"
+                              r"(?:last|pichli|aakhri) (?:khata )?entry (?:wapas lo|wapas le lo|cancel karo|hata do|mita do))$", re.I)),
     ("volume", re.compile(r"^(?:set |turn |put )?(?:the )?(?:volume|sound|awaz)(?: level)?(?: to| at)? (?P<n>\d{1,3})(?: ?%| percent)?$", re.I)),
     ("mute", re.compile(r"^(?:mute|unmute)(?: the)?(?: sound| volume| audio)?$", re.I)),
     ("folder", re.compile(r"^(?:open|show)(?: me)?(?: my| the)? (?P<f>downloads?|documents|docs|desktop|pictures|photos|music|videos)(?: folder)?$", re.I)),
@@ -130,6 +139,16 @@ def route(text: str) -> dict | None:
     elif intent in ("khata_gave", "khata_got"):
         steps = [_step("khata", action="gave" if intent == "khata_gave" else "got", name=s["name"].strip().title(),
                        amount=s["amt"])]
+    elif intent == "ledger":
+        steps = [_step("todays_ledger")]
+    elif intent == "khata_list":
+        steps = [_step("khata", action="balance")]
+    elif intent == "khata_one":
+        if s["name"].strip().lower() in ("aaj", "aj", "today", "mera", "poora", "pura", "sab", "is", "us"):
+            return None
+        steps = [_step("khata", action="balance", name=s["name"].strip().title())]
+    elif intent == "khata_undo":
+        steps = [_step("khata", action="undo")]
     elif intent == "volume":
         steps = [_step("set_volume", percent=max(0, min(100, int(s["n"]))))]
     elif intent == "mute":

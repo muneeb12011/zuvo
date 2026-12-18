@@ -270,6 +270,10 @@ Start each one with: "Read ZUVO-WORKPLAN.md in screen-agent, then do <item>."
     Header row found by itself; nothing saved when no op applied; asks before deleting rows/columns in place; undo
     snapshots the file. word_edit (office/wordedit.py): replace everywhere incl. tables/headers/footers keeping run
     formatting, append heading/text/table.
+  - Hardening/wiring: fast path (no model) for "aaj ka hisaab", "kis kis ka udhaar baqi hai", "<name> ka hisaab",
+    "last entry wapas lo"; WhatsApp remote runs requests one at a time in the background so "Zuvo stop" / "Zuvo
+    status" answer at once (queue capped at 5); "what can you do" names the standout features; Urdu teach words
+    route to skills. tests/test_brain_wiring.py fails if any tool becomes unreachable by the router.
 - Next (Phase 1 continued): automatic learning of screen tasks (replay after 2 similar successes), the working
   indicator before desktop tasks (needs a trace from the other PC), prompt size (95k tokens/request), Urdu listening.
 

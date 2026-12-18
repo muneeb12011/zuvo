@@ -37,6 +37,8 @@ logger = logging.getLogger("jarvis.wa_remote")
 
 PREFIX = re.compile(r"^\s*(?:hey\s+|ok\s+)?(?:zuvo|زوو)\b[\s,:.!-]*", re.I)
 REPLY_MARK = "Zuvo:"
+STOP = re.compile(r"^(stop|stop it|stop everything|ruk jao|ruko|band karo|bas karo|cancel)\W*$", re.I)
+STATUS = re.compile(r"^(status|what are you doing|kya kar rahe ho|kya ho raha hai|busy\??)\W*$", re.I)
 MAX_REPLY = 3000
 SEEN_KEEP = 300
 WAIT_BUSY_S = 300
@@ -182,8 +184,35 @@ def post(chat: str, text: str) -> None:
 
 # ------------------------------------------------------------------ the loop
 
-async def run_once(runner: Callable[[str], Awaitable[str]], read=read_chat, send=post, now: float | None = None) -> int:
-    """One check: run each new command and answer it. Returns how many ran."""
+_queue: list[str] = []
+_worker: dict = {"task": None}
+
+
+async def _answer(runner, send, chat: str, req: str, now: float | None) -> None:
+    logger.info("WhatsApp remote request: %s", req[:80])
+    try:
+        reply = await runner(req)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("WhatsApp remote request failed", exc_info=True)
+        reply = f"That didn't work: {e}"
+    try:
+        await asyncio.to_thread(send, chat, reply_text(reply))
+        d2 = settings()  # re-read: the page may have changed a setting while the request ran
+        d2["last"] = {"at": now or time.time(), "request": req[:120]}
+        _write(d2)
+    except Exception:
+        logger.warning("couldn't post the WhatsApp reply", exc_info=True)
+
+
+async def _drain(runner, send, chat: str, now: float | None) -> None:
+    while _queue:
+        await _answer(runner, send, chat, _queue.pop(0), now)
+
+
+async def run_once(runner: Callable[[str], Awaitable[str]], read=read_chat, send=post, now: float | None = None,
+                   wait: bool = False) -> int:
+    """One check. Requests run one at a time in the background, so the chat keeps being read while one works:
+    'Zuvo stop' and 'Zuvo status' are answered at once, never queued behind the work. Returns how many came in."""
     d = settings()
     if not d["on"] or not d["chat"]:
         return 0
@@ -192,19 +221,19 @@ async def run_once(runner: Callable[[str], Awaitable[str]], read=read_chat, send
     if changed:
         _write(d)
     for _k, req in todo:
-        logger.info("WhatsApp remote request: %s", req[:80])
-        try:
-            reply = await runner(req)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("WhatsApp remote request failed", exc_info=True)
-            reply = f"That didn't work: {e}"
-        try:
-            await asyncio.to_thread(send, d["chat"], reply_text(reply))
-            d2 = settings()  # re-read: the page may have changed a setting while the request ran
-            d2["last"] = {"at": now or time.time(), "request": req[:120]}
-            _write(d2)
-        except Exception:
-            logger.warning("couldn't post the WhatsApp reply", exc_info=True)
+        if STOP.match(req) or STATUS.match(req):
+            if STOP.match(req):
+                _queue.clear()  # a stop also drops what was waiting
+            await _answer(runner, send, d["chat"], req, now)
+        elif len(_queue) < 5:
+            _queue.append(req)
+        else:
+            await asyncio.to_thread(send, d["chat"], reply_text("Five requests are already waiting. Send it again later."))
+    t = _worker["task"]
+    if _queue and (t is None or t.done()):
+        _worker["task"] = asyncio.create_task(_drain(runner, send, d["chat"], now))
+    if wait and _worker["task"] is not None:
+        await _worker["task"]
     return len(todo)
 
 
@@ -217,6 +246,14 @@ def agent_runner(get_agent: Callable[[], object]) -> Callable[[str], Awaitable[s
         agent = get_agent()
         if agent is None:
             return "Zuvo isn't ready yet on the PC."
+        if STOP.match(text):  # "Zuvo stop": never queued behind the work it should stop
+            if not getattr(agent, "busy", False):
+                return "Nothing is running on the PC."
+            await agent.stop()
+            return "Stopped what I was doing on the PC."
+        if STATUS.match(text):
+            goal = " ".join(str(getattr(agent, "_goal_text", "") or "").split())[:200]
+            return f"Working on: {goal}" if getattr(agent, "busy", False) and goal else "Free. Nothing is running on the PC."
         waited = 0.0
         while getattr(agent, "busy", False) and waited < WAIT_BUSY_S:
             await asyncio.sleep(2)

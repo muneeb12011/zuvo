@@ -66,10 +66,13 @@ def _small_talk(t: str) -> str | None:
                     f"میں {name} ہوں، اس کمپیوٹر پر آپ کا اسسٹنٹ۔ میں آپ کی ایپس، فائلیں، براؤزر اور ای میل استعمال کر سکتا ہوں۔")
     if _CAN.match(t):
         return _say(
-            "I do the work on your PC: open and use apps, fill Sheets and Excel, write and send emails and messages, "
-            "sort files, research on the web, remind you, and learn tasks you repeat. Just tell me what you need.",
-            "میں آپ کے کمپیوٹر پر کام کرتا ہوں: ایپس کھولنا اور چلانا، شیٹس اور ایکسل بھرنا، ای میل اور پیغام لکھنا اور بھیجنا، "
-            "فائلیں ترتیب دینا، ویب پر تحقیق، یاد دہانی، اور بار بار کیے جانے والے کام سیکھنا۔ بس بتائیں۔")
+            "I do the work on your PC: use your apps, make and fix Excel and Word files, invoices, payroll and bank "
+            "matching, find leads, answer WhatsApp customers, keep your khata, and learn any task you show me once. I can "
+            "work at night or while you're away, and you can message me from WhatsApp or the phone app. Say "
+            "'aaj ka hisaab' to see what I did today.",
+            "میں آپ کے کمپیوٹر پر کام کرتا ہوں: ایپس چلانا، ایکسل اور ورڈ فائلیں بنانا اور ٹھیک کرنا، انوائس، تنخواہ، بینک ملانا، "
+            "لیڈز ڈھونڈنا، واٹس ایپ کے گاہکوں کو جواب، آپ کا کھاتہ، اور جو کام آپ ایک بار دکھائیں وہ سیکھنا۔ میں رات کو یا آپ کی "
+            "غیر موجودگی میں بھی کام کر سکتا ہوں۔ \"آج کا حساب\" کہیں تو بتاؤں گا آج کیا کیا۔")
     if _BYE.match(t):
         return _say(f"Bye, {you}. I'm here when you need me.", "خدا حافظ۔ جب ضرورت ہو، میں یہیں ہوں۔")
     return None

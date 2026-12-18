@@ -70,7 +70,7 @@ def test_run_once_answers_in_the_same_chat():
 
     assert run(wa_remote.run_once(runner, read, lambda c, t: sent.append((c, t)))) == 0  # primes only
     chat.append(msg("Zuvo aaj ka hisaab", meta="10:00"))
-    assert run(wa_remote.run_once(runner, read, lambda c, t: sent.append((c, t)), now=5.0)) == 1
+    assert run(wa_remote.run_once(runner, read, lambda c, t: sent.append((c, t)), now=5.0, wait=True)) == 1
     assert asked == ["aaj ka hisaab"]
     assert sent == [("Me (You)", "Zuvo: Today: 3 jobs done")]
     chat.append(msg(sent[0][1], meta="10:00"))  # our reply shows up in the chat
@@ -95,7 +95,7 @@ def test_failures_are_answered_and_long_replies_cut():
     async def boom(req):
         raise RuntimeError("no internet")
 
-    run(wa_remote.run_once(boom, lambda c: list(chat), lambda c, t: sent.append(t)))
+    run(wa_remote.run_once(boom, lambda c: list(chat), lambda c, t: sent.append(t), wait=True))
     assert sent == ["Zuvo: That didn't work: no internet"]
     assert len(wa_remote.reply_text("word " * 2000)) <= wa_remote.MAX_REPLY + 10
 
@@ -136,3 +136,28 @@ def test_tool_and_office_card():
     card = next(s for s in automations.systems() if s["id"] == "wa_remote")
     assert card["state"] == "on" and "Me (You)" in card["status"] and card["group"] == "Inbox"
     assert whatsapp_remote("off").ok and not wa_remote.public()["on"]
+
+
+def test_stop_and_status_jump_the_queue():
+    wa_remote.configure({"chat": "Me (You)", "on": True})
+    agent = FakeAgent()
+    stopped = []
+
+    async def stop(silent=False):
+        stopped.append(True)
+
+    agent.stop = stop
+    runner = wa_remote.agent_runner(lambda: agent)
+    assert run(runner("stop")) == "Nothing is running on the PC."
+    assert run(runner("status")) == "Free. Nothing is running on the PC."
+
+    async def busy_case():
+        agent.task = asyncio.ensure_future(asyncio.sleep(1))
+        agent._goal_text = "make the invoice"
+        st = await runner("kya kar rahe ho")
+        sp = await runner("ruk jao")
+        agent.task.cancel()
+        return st, sp
+
+    st, sp = run(busy_case())
+    assert st == "Working on: make the invoice" and sp == "Stopped what I was doing on the PC." and stopped

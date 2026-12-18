@@ -284,7 +284,7 @@ _KEYWORDS: list[tuple[str, str]] = [
     (r"\b(scroll|drag|wait for)\b", "screen_extra"),
     (
         r"\b(skills?|watch me|let me show you|show you how|learn (how|this)|record (this|me|what i do)|save (that|this|it) as|"
-        r"remember how (you|to)|stop (watching|recording)|shortcut for (this|that))\b",
+        r"remember how (you|to)|stop (watching|recording)|shortcut for (this|that)|mujhe dikhao|main dikhata|sikha(o|ta|ti)|seekh lo)\b",
         "skills",
     ),
     (
