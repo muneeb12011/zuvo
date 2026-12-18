@@ -119,6 +119,7 @@ backend/calibration.json
 
 # Runtime data from launch work (2026-11-29): signed-patch build output, Zuvo Chrome profile (cookies), crash reports
 release-patch/
+release-relab/
 chrome-zuvo/
 backend/crashes/
 backend/patches/

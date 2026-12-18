@@ -500,6 +500,9 @@ async def lifespan(_app: FastAPI):
     tasks.spawn(job_manager.recover(), name="jobs-recover")
     if "pytest" not in sys.modules:
         tasks.spawn(datacare.auto_loop(), name="daily-backup")
+        from . import relab_pack  # a downloaded reverse engineering lab stays on the newest signed version
+
+        tasks.spawn(relab_pack.loop(hub.broadcast), name="re-lab-updates")
     if care:
         tasks.spawn(hub.broadcast({"type": "notice", "level": "warn" if care == "failed" else "info", "text": {
             "restored": "Your data was restored from the backup you chose. What was there before is in Backups.",

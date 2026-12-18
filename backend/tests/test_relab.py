@@ -1,6 +1,8 @@
 """The palimpsest re-lab link: folder checks, the integrations.json merge, routing and the Office card."""
 
+import hashlib
 import json
+import os
 import re
 
 import pytest
@@ -94,3 +96,165 @@ def test_card_states_and_its_starts_load_the_lab(monkeypatch):
         assert names, st
         assert toolsets.named_tool_groups(st["say"], REGISTRY) == {relab.GROUP}
     assert relab.status()["tools"] == len({n for st in card["starts"] for n in re.findall(r"\bre_lab_[a-z_]+", st["say"])})
+
+
+# ------------------------------------------------------------------ the signed download (relab_pack.py)
+
+import base64  # noqa: E402
+import importlib.util  # noqa: E402
+import io  # noqa: E402
+import zipfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from cryptography.hazmat.primitives import serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+
+from app import config, hotpatch, relab_pack  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("make_relab_pack", Path(__file__).resolve().parents[2] / "tools" / "make_relab_pack.py")
+packer = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(packer)
+
+
+def _src(tmp_path, version="1.0.0"):
+    src = tmp_path / f"src-{version}"
+    (src / "palimpsest" / "relab" / "__pycache__").mkdir(parents=True)
+    (src / "mcp_server.py").write_text("print('re-lab')", encoding="utf-8")
+    (src / "requirements-mcp.txt").write_text("# sdk\nmcp[cli]>=1.27,<2\npytest>=8\n", encoding="utf-8")
+    (src / "palimpsest" / "__init__.py").write_text("", encoding="utf-8")
+    (src / "palimpsest" / "relab" / "__init__.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
+    (src / "palimpsest" / "relab" / "__pycache__" / "x.pyc").write_bytes(b"junk")
+    (src / ".venv").mkdir()
+    (src / ".venv" / "big.bin").write_bytes(b"x")
+    return src
+
+
+class _Server:
+    """A fake release folder: relab.json/.sig/.zip signed with a throwaway key that Zuvo is made to trust."""
+
+    def __init__(self, monkeypatch):
+        self.key = Ed25519PrivateKey.generate()
+        pub = self.key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        monkeypatch.setattr(hotpatch, "public_key", lambda: pub)
+        monkeypatch.setattr(relab_pack, "_get", self.get)
+        self.files, self.gets = {}, []
+
+    def publish(self, data: bytes, man: dict, key=None):
+        raw = json.dumps(man).encode()
+        self.files = {"relab.json": raw, "relab.zip": data,
+                      "relab.json.sig": base64.b64encode((key or self.key).sign(raw))}
+
+    def get(self, url, limit):
+        name = url.rsplit("/", 1)[1]
+        self.gets.append(name)
+        if name not in self.files:
+            raise FileNotFoundError(url)
+        return self.files[name]
+
+
+@pytest.fixture
+def lab_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(integrations, "INTEGRATIONS_FILE", tmp_path / "data" / "integrations.json")
+    monkeypatch.setattr(integrations, "load", lambda: [{"name": "re-lab", "status": "connected", "tools": 35}])
+    fake_py = tmp_path / "venv-python"
+    fake_py.write_text("", encoding="utf-8")
+    envs, runs = [], []
+    monkeypatch.setattr(relab_pack, "ensure_env", lambda deps: envs.append(deps) or fake_py)
+    monkeypatch.setattr(relab_pack, "_run", lambda cmd, timeout: runs.append(cmd))
+    return {"py": fake_py, "envs": envs, "runs": runs, "server": _Server(monkeypatch)}
+
+
+def test_packer_zips_only_the_server_code(tmp_path):
+    data, man = packer.build(_src(tmp_path))
+    names = sorted(zipfile.ZipFile(io.BytesIO(data)).namelist())
+    assert names == ["mcp_server.py", "palimpsest/__init__.py", "palimpsest/relab/__init__.py", "requirements-mcp.txt"]
+    assert man["kind"] == "re-lab" and man["version"] == "1.0.0" and man["deps"] == ["mcp[cli]>=1.27,<2"]
+    assert packer.build(_src(tmp_path / "again"))[1]["zip_sha256"] == man["zip_sha256"]  # same code, same zip
+    assert relab_pack.problems(man) == []
+
+
+def test_install_verifies_unpacks_checks_and_links_then_skips_a_same_version(tmp_path, lab_env):
+    srv = lab_env["server"]
+    srv.publish(*packer.build(_src(tmp_path)))
+    r = relab_pack.install()
+    code = config.DATA_DIR / "re-lab" / "1.0.0"
+    assert r["status"] == "connected" and r["version"] == "1.0.0" and r["updated"] and r["tools"] == 35
+    assert (code / "mcp_server.py").is_file() and lab_env["envs"] == [["mcp[cli]>=1.27,<2"]]
+    assert lab_env["runs"] == [[str(lab_env["py"]), str(code / "mcp_server.py"), "--check"]]
+    b = json.loads(integrations.INTEGRATIONS_FILE.read_text(encoding="utf-8"))["mcp_servers"]["re-lab"]
+    assert b["command"] == str(lab_env["py"]) and b["cwd"] == str(code)
+    assert b["env"]["RE_LAB_OUTPUT"] == str(config.DATA_DIR / "re-lab" / "output")
+    assert relab_pack.state()["source"] == "download" and relab_pack.update_available() == ""
+    srv.gets.clear()
+    again = relab_pack.install()
+    assert not again["updated"] and "relab.zip" not in srv.gets
+
+
+def test_a_newer_version_replaces_the_old_folder(tmp_path, lab_env):
+    srv = lab_env["server"]
+    srv.publish(*packer.build(_src(tmp_path, "1.0.0")))
+    relab_pack.install()
+    srv.publish(*packer.build(_src(tmp_path, "1.2.0")))
+    assert relab_pack.update_available() == "1.2.0"
+    r = relab_pack.install()
+    assert r["version"] == "1.2.0" and r["updated"]
+    assert not (config.DATA_DIR / "re-lab" / "1.0.0").exists() and (config.DATA_DIR / "re-lab" / "1.2.0").is_dir()
+
+
+def test_refuses_wrong_key_damaged_zip_and_unsafe_paths(tmp_path, lab_env):
+    srv = lab_env["server"]
+    data, man = packer.build(_src(tmp_path))
+    srv.publish(data, man, key=Ed25519PrivateKey.generate())
+    with pytest.raises(relab_pack.PackError, match="signed"):
+        relab_pack.install()
+    srv.publish(data + b"x", man)
+    with pytest.raises(relab_pack.PackError, match="damaged"):
+        relab_pack.install()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mcp_server.py", "x")
+        z.writestr("palimpsest/a.py", "x")
+        z.writestr("../evil.py", "x")
+    evil = buf.getvalue()
+    srv.publish(evil, dict(man, zip_sha256=hashlib.sha256(evil).hexdigest()))
+    with pytest.raises(relab_pack.PackError, match="unsafe"):
+        relab_pack.install()
+    srv.publish(data, dict(man, deps=["mcp; rm -rf /"]))
+    with pytest.raises(relab_pack.PackError, match="package list"):
+        relab_pack.install()
+    assert not (tmp_path / "evil.py").exists() and not integrations.INTEGRATIONS_FILE.exists()
+    assert lab_env["runs"] == []
+
+
+def test_environment_is_built_with_zuvos_uv_once(tmp_path, monkeypatch):
+    rt = tmp_path / "Jarvis"
+    (rt / "uv").mkdir(parents=True)
+    (rt / "uv" / ("uv.exe" if os.name == "nt" else "uv")).write_text("", encoding="utf-8")
+    monkeypatch.setattr(relab_pack, "_runtime", lambda: rt)
+    calls = []
+
+    def run(cmd, timeout):
+        calls.append(cmd[1:3])
+        if cmd[1] == "venv":
+            py = relab_pack.venv_python(rt / "re-lab-venv")
+            py.parent.mkdir(parents=True)
+            py.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(relab_pack, "_run", run)
+    py = relab_pack.ensure_env(["mcp>=1.27,<2"])
+    assert py == relab_pack.venv_python(rt / "re-lab-venv") and calls == [["venv", "--python"], ["pip", "install"]]
+    assert relab_pack.ensure_env(["mcp>=1.27,<2"]) == py and len(calls) == 2  # same packages: nothing to do
+    relab_pack.ensure_env(["mcp>=1.30,<2"])
+    assert calls[-1] == ["pip", "install"] and len(calls) == 3
+
+
+def test_link_tool_prefers_the_users_own_folder_and_explains_no_release(tmp_path, monkeypatch, lab_env):
+    lab = _lab(tmp_path)
+    monkeypatch.setattr(relab, "find", lambda: str(lab))
+    r = REGISTRY["link_re_lab"].func()
+    assert r.ok and "your folder" in r.text and relab_pack.state()["source"] == "local"
+    assert relab_pack.update_available() == ""  # a folder of the user's own is never auto-updated
+    monkeypatch.setattr(relab, "find", lambda: "")
+    r = REGISTRY["link_re_lab"].func(action="update")
+    assert not r.ok and "isn't published" in r.text

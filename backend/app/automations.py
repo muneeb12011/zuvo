@@ -209,18 +209,19 @@ def systems(snap: dict | None = None) -> list[dict]:
              state="ready" if windows else "setup", status="Ready" if windows else "Needs Outlook on Windows",
              setup="" if windows else "Outlook automation works on Windows with Outlook installed."),
         item("re_lab", "Reverse engineering lab (palimpsest)", "Reverse engineering",
-             "Your own lab, linked: triage any program, decompile and disassemble functions, emulate one, find where an "
+             "A full lab inside Zuvo: triage any program, decompile and disassemble functions, emulate one, find where an "
              "app keeps its data and secrets, and diff two versions. It only reads programs; reports go to its output folder.",
              [_start("Triage a program", "Triage a program with re_lab_triage_binary. Ask me which .exe or .dll."),
               _start("Where does it keep data?", "Find where a program keeps its data with re_lab_map_data_storage. Ask me which program."),
               _start("Decompile a function", "Decompile a function with re_lab_find_functions then re_lab_decompile_function. Ask me which program and function."),
               _start("What changed between versions", "Compare two versions of a program with re_lab_diff_versions. Ask me for both files.")],
              state="on" if lab_tools else "setup",
-             status=f"Linked · {lab_tools} tools" if lab_tools else (
+             status=(f"Version {lab['version']} · {lab_tools} tools" if lab.get("version") else f"Linked · {lab_tools} tools")
+             if lab_tools else (
                  f"Linked, but not running: {lab.get('error')[:120]}" if lab.get("error") else
-                 "Linked, starts with Zuvo" if lab.get("linked") else "Not linked yet"),
-             setup="" if lab_tools else "Install palimpsest (install.cmd), then link it once.",
-             setup_say="Link my reverse engineering lab with link_re_lab. If it can't find the folder, ask me where palimpsest is."),
+                 "Linked, starts with Zuvo" if lab.get("linked") else "Not set up yet"),
+             setup="" if lab_tools else "One click: Zuvo downloads the signed lab and sets it up (a minute or two).",
+             setup_say="Set up my reverse engineering lab with link_re_lab, then tell me what it can do."),
         item("ai_accounts", "AI Accounts (experimental)", "Experimental",
              "Use your own ChatGPT, Claude or Gemini website accounts from Zuvo. Their terms don't allow automated use, "
              "so an account can be limited; AI keys in Settings are the safe way.",

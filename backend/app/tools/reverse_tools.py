@@ -102,22 +102,36 @@ def re_api(action: str, site: str = "", url: str = "") -> ToolResult:
 
 @tool(
     "link_re_lab",
-    "Link the user's reverse engineering lab (palimpsest, the re-lab MCP server) to Zuvo: checks the folder, "
-    "adds it to integrations.json and loads its tools (re_lab_triage_binary, re_lab_decompile_function, "
-    "re_lab_map_data_storage, re_lab_diff_versions...). folder = the palimpsest folder; leave empty to find it "
-    "in the usual places. Also use it to check the link or reconnect after the lab was updated.",
-    {"folder": {"type": "string", "description": "e.g. D:\\transfer\\automation tool\\palimpsest"}},
+    "Set up, check or update the reverse engineering lab (palimpsest's re-lab: triage, decompile, disassemble, "
+    "emulate, data storage, diff versions). With no folder Zuvo uses the user's own palimpsest folder if there is "
+    "one, else downloads the signed lab, installs it in its own Python environment (a minute or two the first "
+    "time) and links it; its tools then appear as re_lab_*. folder = a palimpsest folder to link instead. "
+    "action update = install the newest signed version now.",
+    {"folder": {"type": "string", "description": "optional, e.g. D:\\palimpsest"},
+     "action": {"type": "string", "enum": ["link", "update"]}},
     category="reverse",
 )
-def link_re_lab(folder: str = "") -> ToolResult:
-    from .. import relab
+def link_re_lab(folder: str = "", action: str = "link") -> ToolResult:
+    from .. import relab, relab_pack
 
     try:
-        r = relab.link(folder)
-    except (relab.LinkError, ValueError, OSError) as e:
+        local = folder or ("" if action == "update" or relab_pack.state().get("source") == "download" else relab.find())
+        if local:
+            r = relab_pack.link_local(local)
+            where = f"your folder {r['folder']}"
+        else:
+            try:
+                r = relab_pack.install(force=action == "update")
+            except FileNotFoundError:  # the release has no relab.json
+                return ToolResult("The reverse engineering lab isn't published for download yet. If you have "
+                                  "palimpsest on this PC, tell me its folder.", ok=False)
+            where = f"version {r['version']}" + (" (just installed)" if r.get("updated") else "")
+    except (relab.LinkError, relab_pack.PackError, ValueError, OSError) as e:
         return ToolResult(str(e), ok=False)
+    except Exception as e:  # offline, timeouts, a failed package install
+        return ToolResult(f"Couldn't set up the lab: {type(e).__name__}: {str(e)[:300]}", ok=False)
     if r["status"] != "connected":
-        return ToolResult(f"Saved the link to {r['folder']}, but re-lab didn't start: {r['error'] or r['status']}. "
-                          "Run install.cmd in that folder, then try again.", ok=False)
-    return ToolResult(f"Reverse engineering lab linked from {r['folder']}: {r['tools']} tools ready "
+        return ToolResult(f"Saved the link to {r['folder']}, but re-lab didn't start: {r['error'] or r['status']}.",
+                          ok=False)
+    return ToolResult(f"Reverse engineering lab ready from {where}: {r['tools']} tools "
                       "(re_lab_triage_binary is the first step on any program).")
