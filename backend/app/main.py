@@ -1828,6 +1828,47 @@ async def _relab_ui_action(ws: WebSocket, name: str, args: dict | None = None) -
         await hub.send(ws, {"type": "relab_ui", "error": str(e)})
 
 
+MCP_ACTIONS = ("mcp_view", "mcp_test", "mcp_save", "mcp_enable", "mcp_remove", "mcp_tool", "mcp_confirm",
+               "mcp_reconnect")
+
+
+async def _mcp_action(ws: WebSocket, name: str, args: dict) -> None:
+    """The MCP servers screen (mcp-ui.ts, mcp_hub.py). Only the view works from the phone: adding a server runs a
+    program on this PC, so every change happens at the PC."""
+    from . import mcp_hub
+
+    if name != "mcp_view" and hasattr(ws, "device_id"):
+        raise PermissionError("Add and change MCP servers at the PC.")
+    server = str(args.get("name", ""))[:40]
+    try:
+        if name == "mcp_test":
+            res = await asyncio.to_thread(mcp_hub.test, dict(args))
+            await hub.send(ws, {"type": "mcp_test", "id": str(args.get("id", ""))[:40], **res})
+            return
+        if name == "mcp_save":
+            res = await asyncio.to_thread(mcp_hub.save, dict(args))
+            entry = res["entry"]
+            ok = entry["status"] == "connected"
+            await hub.send(ws, {"type": "mcp_saved", "name": res["name"], "ok": ok, **entry})
+        elif name == "mcp_enable":
+            await asyncio.to_thread(mcp_hub.set_enabled, server, bool(args.get("on")))
+        elif name == "mcp_remove":
+            await asyncio.to_thread(mcp_hub.remove, server)
+        elif name == "mcp_tool":
+            await asyncio.to_thread(mcp_hub.set_tool, server, str(args.get("tool", ""))[:120], bool(args.get("on")))
+        elif name == "mcp_confirm":
+            await asyncio.to_thread(mcp_hub.set_confirm, server, str(args.get("mode", "")))
+        elif name == "mcp_reconnect":
+            await asyncio.to_thread(mcp_hub.reconnect, server)
+    except mcp_hub.HubError as e:
+        await hub.send(ws, {"type": "mcp_error", "name": server, "action": name, "error": str(e)})
+    except ValueError as e:  # integrations.json is broken
+        await hub.send(ws, {"type": "mcp_error", "name": server, "action": name, "error": str(e)})
+    if name != "mcp_view":
+        await hub.broadcast({"type": "integrations", "items": integrations.current_status()})
+    await hub.send(ws, await asyncio.to_thread(mcp_hub.view))
+
+
 async def _automations_action(ws: WebSocket, name: str, args: dict) -> None:
     """The Office & Automation page (automations-ui.ts, automations.py)."""
     from . import automations
@@ -2038,6 +2079,9 @@ async def _hud_action(ws: WebSocket, name: str, args: dict) -> None:
             await _automations_action(ws, name, args)
         elif name in ("relab_ui_open", "relab_ui_browser", "relab_ui_load"):
             await _relab_ui_action(ws, name, args)
+        elif name in ("mcp_view", "mcp_test", "mcp_save", "mcp_enable", "mcp_remove", "mcp_tool", "mcp_confirm",
+                      "mcp_reconnect"):  # == MCP_ACTIONS, spelled out for the contract test's scanner
+            await _mcp_action(ws, name, args)
         elif name in ("office_get", "office_save_business", "office_places_key", "office_app_delete",
                       "office_playbook_delete", "office_playbook_run"):
             await _office_action(ws, name, args)

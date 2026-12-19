@@ -1395,7 +1395,7 @@ const KIND_LABEL: Record<string, string> = { mcp: "MCP server", http: "HTTP acti
 
 function renderIntegrations(items: any[]) {
   if (!items.length) {
-    el.integrationList.innerHTML = `<li class="empty">Nothing connected yet. Edit integrations to add one.</li>`;
+    el.integrationList.innerHTML = `<li class="empty">Nothing connected yet. Open MCP servers to add one.</li>`;
     return;
   }
   el.integrationList.innerHTML = items.map((i) =>
@@ -1969,6 +1969,7 @@ function handle(m: any) {
   tdyHandle(m); // Today ("aaj ka hisaab"): jobs done, waiting, money, time saved (today-ui.ts)
   acctHandle(m); // AI Accounts: the user's ChatGPT, Claude, Gemini... web accounts (accounts-ui.ts)
   oaHandle(m); // the Office & Automation page (automations-ui.ts)
+  mcpHandle(m); // the MCP servers screen (mcp-ui.ts)
   traceHandle(m); // the Trace view and its alerts (trace-ui.ts)
   officeHandle(m); // the speed meter and Settings > Office & sales (office-ui.ts)
   ckHandle(m); // Settings > Check everything (checkup-ui.ts)

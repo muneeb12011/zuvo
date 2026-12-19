@@ -14,7 +14,8 @@ Integration system - three ways to plug anything into Zuvo, no core edits:
    Write a function, decorate it with @tool, drop the file in. Full Python.
 
 Secrets: write ${NAME} in integrations.json and put NAME=... in backend/.env,
-so tokens never live in the JSON file.
+so tokens never live in the JSON file. Servers added on the MCP screen (mcp_hub.py) keep
+theirs in the encrypted connections vault instead and reference them as ${vault:<id>/<KEY>}.
 
 Reload without restarting: Settings > Integrations > Reload, or say
 "Zuvo, reload integrations".
@@ -28,7 +29,10 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +51,12 @@ PLUGINS_DIR = config.DATA_DIR / "plugins"
 
 _clients: dict[str, _Base] = {}
 _status: list[dict] = []
+_specs: dict[str, dict] = {}  # each running server's spec as written (secrets still as references)
+_tool_index: dict[str, list[dict]] = {}  # every tool each server offers, including ones switched off
+_about: dict[str, str] = {}  # one line per server for enable_tools ("_about" in its spec)
+_stats: dict[str, dict] = {}  # calls, errors, average time and restarts per server (this run only)
+_lock = threading.RLock()  # full reloads and single-server changes never interleave
+_revive_lock = threading.Lock()
 
 _MUTATING = re.compile(
     r"(create|delete|remove|send|post|update|write|edit|push|merge|move|rename|pay|"
@@ -58,15 +68,62 @@ _MUTATING = re.compile(
 # ------------------------------------------------------------------ helpers
 
 
-def _expand_env(value: Any) -> Any:
-    """Replace ${NAME} with environment values (backend/.env is already loaded)."""
+_VAULT_REF = re.compile(r"\$\{vault:([\w.\-]+)/(\w+)\}")
+
+
+def _vault_get(cid: str) -> dict:
+    try:
+        from ..connectors import vault
+
+        return vault.get(cid)
+    except Exception:  # an unreadable vault must not stop other integrations loading
+        logger.exception("Couldn't read the vault entry %s", cid)
+        return {}
+
+
+def _expand_env(value: Any, secrets: dict | None = None) -> Any:
+    """Replace ${vault:<id>/<KEY>} with the vault's value (or `secrets[KEY]`, for testing a form before it is
+    saved) and ${NAME} with environment values (backend/.env is already loaded)."""
     if isinstance(value, str):
+        def vault_ref(m: re.Match) -> str:
+            if secrets and secrets.get(m.group(2)):
+                return str(secrets[m.group(2)])
+            return str(_vault_get(m.group(1)).get(m.group(2), ""))
+
+        value = _VAULT_REF.sub(vault_ref, value)
         return re.sub(r"\$\{(\w+)\}", lambda m: os.environ.get(m.group(1), ""), value)
     if isinstance(value, dict):
-        return {k: _expand_env(v) for k, v in value.items()}
+        return {k: _expand_env(v, secrets) for k, v in value.items()}
     if isinstance(value, list):
-        return [_expand_env(v) for v in value]
+        return [_expand_env(v, secrets) for v in value]
     return value
+
+
+def secret_values(spec: Any, secrets: dict | None = None) -> list[str]:
+    """The real values behind a spec's vault references, longest first, so they can be scrubbed from errors."""
+    found: set[str] = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, str):
+            for m in _VAULT_REF.finditer(v):
+                real = (secrets or {}).get(m.group(2)) or _vault_get(m.group(1)).get(m.group(2), "")
+                if len(str(real)) >= 4:
+                    found.add(str(real))
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(spec)
+    return sorted(found, key=len, reverse=True)
+
+
+def scrub(text: str, values: list[str]) -> str:
+    for v in values:
+        text = text.replace(v, "••••")
+    return text
 
 
 def _fill(value: Any, args: dict) -> Any:
@@ -125,50 +182,126 @@ def read_config() -> dict:
 # ------------------------------------------------------------------ MCP
 
 
+def _risky(tool: dict) -> bool:
+    ann = tool.get("annotations") or {}
+    return ann.get("destructiveHint") is True or (
+        ann.get("readOnlyHint") is not True and bool(_MUTATING.search(tool["name"]))
+    )
+
+
 def _mcp_confirm_rule(server: str, tool: dict, mode: str):
     if mode == "never":
         return None
-    if mode == "always":
-        return lambda a: HardConfirm(f"Let {server} run '{tool['name']}'?\n{json.dumps(a)[:300]}")
-    ann = tool.get("annotations") or {}
-    risky = ann.get("destructiveHint") is True or (
-        ann.get("readOnlyHint") is not True and bool(_MUTATING.search(tool["name"]))
-    )
-    if not risky:
+    if mode != "always" and not _risky(tool):
         return None
     return lambda a: HardConfirm(f"Let {server} run '{tool['name']}'?\n{json.dumps(a)[:300]}")
 
 
-def _load_mcp(name: str, spec: dict) -> dict:
-    spec = _expand_env(spec)
+def resolve_command(command: str, args: list) -> tuple[str, list]:
+    """`uvx` servers run on the uv that ships with Zuvo when uv isn't installed, so Python servers need nothing."""
+    if command == "uvx" and not shutil.which("uvx"):
+        try:
+            from .. import relab_pack
+
+            uv = relab_pack._uv()
+        except Exception:
+            uv = None
+        if uv:
+            return str(uv), ["tool", "run", *args]
+    return command, list(args)
+
+
+def make_client(name: str, spec: dict) -> _Base:
+    """A client for an already expanded spec (not started)."""
     timeout = float(spec.get("timeout", 60))
     if spec.get("url"):
-        client: _Base = HttpMCP(name, spec["url"], spec.get("headers"), timeout)
-    elif spec.get("command"):
-        client = StdioMCP(name, spec["command"], spec.get("args", []), spec.get("env"), spec.get("cwd"), timeout)
-    else:
-        raise ValueError("needs either 'command' or 'url'")
-    try:
-        client.start()
-        tools = client.list_tools()
-    except Exception:
-        client.close()
-        raise
-    _clients[name] = client
+        return HttpMCP(name, spec["url"], spec.get("headers"), timeout)
+    if spec.get("command"):
+        command, args = resolve_command(str(spec["command"]), [str(a) for a in spec.get("args", [])])
+        return StdioMCP(name, command, args, spec.get("env"), spec.get("cwd"), timeout)
+    raise ValueError("needs either 'command' or 'url'")
+
+
+def _record(name: str, ms: float, ok: bool) -> None:
+    st = _stats.setdefault(name, {"calls": 0, "errors": 0, "total_ms": 0.0, "restarts": 0, "last": 0.0})
+    st["calls"] += 1
+    st["errors"] += 0 if ok else 1
+    st["total_ms"] += ms
+    st["last"] = time.time()
+
+
+def stats(name: str) -> dict:
+    st = _stats.get(name) or {}
+    calls = int(st.get("calls", 0))
+    return {"calls": calls, "errors": int(st.get("errors", 0)), "restarts": int(st.get("restarts", 0)),
+            "avg_ms": round(st["total_ms"] / calls) if calls else 0, "last": st.get("last", 0.0)}
+
+
+def _revive(name: str, dead: _Base) -> _Base:
+    """A local server that crashed is started again once, on its next call, so one crash doesn't cost the tool."""
+    with _revive_lock:
+        current = _clients.get(name)
+        if current is not None and current is not dead and current.alive:
+            return current  # another call already brought it back
+        spec = _specs.get(name)
+        if spec is None:
+            raise MCPError(f"{name} is not connected")
+        try:
+            dead.close()
+        except Exception:
+            pass
+        client = make_client(name, _expand_env(spec))
+        try:
+            client.start()
+        except Exception:
+            client.close()
+            raise
+        _clients[name] = client
+        _stats.setdefault(name, {"calls": 0, "errors": 0, "total_ms": 0.0, "restarts": 0, "last": 0.0})["restarts"] += 1
+        logger.info("MCP %s restarted after it stopped", name)
+        return client
+
+
+def _call(name: str, tool: str, args: dict) -> ToolResult:
+    client = _clients.get(name)
+    if client is None:
+        return ToolResult(f"{name} is not connected. Check it on the MCP servers screen.", ok=False)
+    t0 = time.perf_counter()
+    for attempt in (1, 2):
+        try:
+            if not client.alive:
+                client = _revive(name, client)
+            text, ok = client.call_tool(tool, args)
+        except MCPError as e:
+            if attempt == 1 and not client.alive:
+                continue  # it died during the call: start it again and retry once
+            _record(name, (time.perf_counter() - t0) * 1000, False)
+            return ToolResult(scrub(str(e), secret_values(_specs.get(name))), ok=False)
+        except (OSError, ValueError) as e:
+            _record(name, (time.perf_counter() - t0) * 1000, False)
+            return ToolResult(scrub(f"{name}: {e}", secret_values(_specs.get(name))), ok=False)
+        _record(name, (time.perf_counter() - t0) * 1000, ok)
+        return ToolResult(text[:12000], ok=ok)
+    return ToolResult(f"{name} stopped and couldn't be restarted.", ok=False)  # pragma: no cover - loop returns
+
+
+def _register(name: str) -> int:
+    """(Re)register a running server's tools from its spec: only_tools, disabled_tools and confirm apply here,
+    so switching one tool off or changing when to ask never restarts the server."""
+    for key in [k for k, t in REGISTRY.items() if t.source == f"mcp:{name}"]:
+        REGISTRY.pop(key, None)
+    spec = _specs.get(name) or {}
     allow = set(spec.get("only_tools") or [])
+    blocked = set(spec.get("disabled_tools") or [])
     mode = spec.get("confirm", "auto")
     count = 0
-    for t in tools:
-        if allow and t["name"] not in allow:
+    for t in _tool_index.get(name, []):
+        if (allow and t["name"] not in allow) or t["name"] in blocked:
             continue
         tool_name = _safe_name(name, t["name"])
 
-        def run(_client=client, _tool=t["name"], **kwargs) -> ToolResult:
-            try:
-                text, ok = _client.call_tool(_tool, kwargs)
-            except MCPError as e:
-                return ToolResult(str(e), ok=False)
-            return ToolResult(text[:12000], ok=ok)
+        def run(_name=name, _tool=t["name"], **kwargs) -> ToolResult:
+            return _call(_name, _tool, kwargs)
 
         REGISTRY[tool_name] = Tool(
             name=tool_name,
@@ -181,7 +314,104 @@ def _load_mcp(name: str, spec: dict) -> dict:
             source=f"mcp:{name}",
         )
         count += 1
-    return {"tools": count, "detail": client.server_info.get("name", "")}
+    return count
+
+
+def _load_mcp(name: str, spec: dict) -> dict:
+    t0 = time.perf_counter()
+    try:
+        client = make_client(name, _expand_env(spec))
+    except MCPError as e:
+        raise MCPError(scrub(str(e), secret_values(spec))) from None
+    try:
+        client.start()
+        tools = client.list_tools()
+    except Exception as e:
+        client.close()
+        raise MCPError(scrub(str(e), secret_values(spec))) from None
+    ms = round((time.perf_counter() - t0) * 1000)
+    _clients[name] = client
+    _specs[name] = spec
+    _tool_index[name] = [t for t in tools if isinstance(t, dict) and t.get("name")]
+    _about[name] = str(spec.get("_about") or "")[:300]
+    count = _register(name)
+    info = client.server_info or {}
+    return {"tools": count, "offered": len(_tool_index[name]), "detail": info.get("name", ""),
+            "version": str(info.get("version", ""))[:40], "ms": ms}
+
+
+def about(group: str) -> str:
+    """enable_tools' line for an MCP group, from the server's "_about" (catalog servers have one)."""
+    return _about.get(group.split(":", 1)[1], "") if group.startswith("mcp:") else ""
+
+
+def tool_index(name: str) -> list[dict]:
+    return list(_tool_index.get(name, []))
+
+
+def _drop(name: str) -> None:
+    client = _clients.pop(name, None)
+    if client is not None:
+        try:
+            client.close()
+        except Exception:
+            pass
+    for key in [k for k, t in REGISTRY.items() if t.source == f"mcp:{name}"]:
+        REGISTRY.pop(key, None)
+    _specs.pop(name, None)
+    _tool_index.pop(name, None)
+    _about.pop(name, None)
+
+
+def _set_status(entry: dict | None, name: str) -> None:
+    global _status
+    rest = [s for s in _status if not (s.get("kind") == "mcp" and s.get("name") == name)]
+    _status = rest + ([entry] if entry else [])
+
+
+def load_one(name: str) -> dict | None:
+    """Start (or restart) one MCP server from integrations.json without touching the others. Blocking.
+    Returns its status entry, or None when it is no longer in the file."""
+    with _lock:
+        _drop(name)
+        spec = (read_config().get("mcp_servers") or {}).get(name)
+        if not isinstance(spec, dict):
+            _set_status(None, name)
+            return None
+        if not spec.get("enabled", True):
+            entry = {"name": name, "kind": "mcp", "status": "disabled", "tools": 0}
+        else:
+            try:
+                entry = {"name": name, "kind": "mcp", "status": "connected", **_load_mcp(name, spec)}
+            except Exception as e:
+                entry = {"name": name, "kind": "mcp", "status": "error", "tools": 0,
+                         "error": f"{type(e).__name__}: {e}"[:300]}
+        _set_status(entry, name)
+        return entry
+
+
+def unload_one(name: str) -> None:
+    with _lock:
+        _drop(name)
+        _set_status(None, name)
+
+
+def apply_filters(name: str) -> int:
+    """Re-read one running server's only_tools / disabled_tools / confirm and re-register its tools."""
+    with _lock:
+        if name not in _specs:
+            return 0
+        spec = (read_config().get("mcp_servers") or {}).get(name) or {}
+        for key in ("only_tools", "disabled_tools", "confirm"):
+            if key in spec:
+                _specs[name][key] = spec[key]
+            else:
+                _specs[name].pop(key, None)
+        n = _register(name)
+        for s in _status:
+            if s.get("kind") == "mcp" and s.get("name") == name:
+                s["tools"] = n
+        return n
 
 
 # ------------------------------------------------------------------ HTTP actions
@@ -262,10 +492,18 @@ def shutdown() -> None:
         except Exception:
             pass
     _clients.clear()
+    _specs.clear()
+    _tool_index.clear()
+    _about.clear()
 
 
 def load() -> list[dict]:
     """(Re)load every integration. Blocking - call from a worker thread."""
+    with _lock:
+        return _load_all()
+
+
+def _load_all() -> list[dict]:
     global _status
     tools_pkg.load_all()
     shutdown()

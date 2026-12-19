@@ -43,6 +43,7 @@ const OA_ICONS: Record<string, string> = {
   re_lab: "M9 4H6a2 2 0 0 0-2 2v3M15 4h3a2 2 0 0 1 2 2v3M9 20H6a2 2 0 0 1-2-2v-3M15 20h3a2 2 0 0 0 2-2v-3M9 9h6v6H9z",
   wa_remote: "M4 20l1.5-4A8 8 0 1 1 8 19zM12 8v4l2.5 1.5",
   ai_accounts: "M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z",
+  mcp: "M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4",
   bank: "M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18M12 4l9 5H3z",
   payroll: "M4 6h16v12H4zM8 12h.01M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M16 12h.01",
   sheets: "M4 4h16v16H4zM4 10h16M4 15h16M10 4v16",
@@ -310,6 +311,8 @@ function oaClick(e: Event) {
       if (text === "@open:ai-accounts") { if (typeof acctOpen === "function") acctOpen(); return; }
       if (text === "@open:ai-council") { if (typeof acctOpen === "function") acctOpen("council"); return; }
       if (text === "@open:re-lab") { oaLabOpen(); return; }
+      if (text === "@open:mcp") { if (typeof mcpOpen === "function") mcpOpen("connected"); return; }
+      if (text === "@open:mcp-catalog") { if (typeof mcpOpen === "function") mcpOpen("catalog"); return; }
       submitText(text, false);
       return;
     }

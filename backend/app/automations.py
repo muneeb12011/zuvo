@@ -17,7 +17,8 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Reverse engineering", "Your AIs")
+GROUPS = ("Money", "Documents & sheets", "Customers & sales", "Inbox", "Reverse engineering", "Your AIs",
+          "Connected apps")
 
 
 def _safe(fn: Callable, default):
@@ -102,6 +103,16 @@ def _ais() -> dict:
     return {"count": len(items), "services": len({a["service"] for a in items}), "fallback": ai_accounts.fallback_on()}
 
 
+def _mcp() -> dict:
+    """MCP servers other than the lab (it has its own card): how many run and how many tools they give."""
+    from . import integrations
+
+    rows = [x for x in integrations.current_status() if x.get("kind") == "mcp" and x.get("name") != "re-lab"]
+    up = [x for x in rows if x.get("status") == "connected"]
+    return {"servers": len(rows), "up": len(up), "tools": sum(int(x.get("tools") or 0) for x in up),
+            "failing": sum(1 for x in rows if x.get("status") == "error")}
+
+
 def _log(n: int = 14) -> list[dict]:
     from .smallbiz import autopilot
 
@@ -123,7 +134,7 @@ def systems(snap: dict | None = None) -> list[dict]:
         "business": _safe(_business, {}), "autopilot": _safe(_autopilot, {}), "drafts": _safe(_drafts, 0),
         "staff": _safe(_staff, 0), "apps": _safe(_apps, []), "places": _safe(_places, False),
         "hunt": _safe(_hunt, {}), "remote": _safe(_remote, {}), "relab": _safe(_relab, {}),
-        "ais": _safe(_ais, {}),
+        "ais": _safe(_ais, {}), "mcp": _safe(_mcp, {}),
     }
     biz = s.get("business") or {}
     auto = s.get("autopilot") or {}
@@ -138,6 +149,7 @@ def systems(snap: dict | None = None) -> list[dict]:
     lab_tools = int(lab.get("tools") or 0)
     ais = s.get("ais") or {}
     n_ais = int(ais.get("count") or 0)
+    mcp = s.get("mcp") or {}
     hunt_status = (f"Last hunt: {hunt.get('total', 0)} leads · {hunt.get('contacted', 0)} contacted · "
                    f"{hunt.get('replied', 0) + hunt.get('won', 0)} replied") if hunt.get("total") else ""
     windows = sys.platform == "win32"
@@ -244,6 +256,15 @@ def systems(snap: dict | None = None) -> list[dict]:
                      f"{'on' if ais.get('fallback', True) else 'off'}") if n_ais else "No accounts yet",
              setup="" if n_ais else "Connect a ChatGPT, Claude or Gemini account: sign in once in its own window.",
              setup_say="" if n_ais else "@open:ai-accounts"),
+        item("mcp", "MCP servers: plug in any app", "Connected apps",
+             "Connect GitHub, Notion, your files, Brave Search, Home Assistant or any MCP server by command or URL. "
+             "Test it, see every tool it gives Zuvo, switch single tools off. Keys stay encrypted on this PC.",
+             [_start("Open MCP servers", "@open:mcp"), _start("Browse the catalog", "@open:mcp-catalog")],
+             state="on" if mcp.get("up") else "off",
+             status=(f"{mcp['up']} of {mcp['servers']} running · {mcp.get('tools', 0)} tools"
+                     + (f" · {mcp['failing']} failing" if mcp.get("failing") else "")) if mcp.get("servers") else "None yet",
+             setup="" if mcp.get("servers") else "Pick one from the catalog: one key, one click, tested before it is saved.",
+             setup_say="" if mcp.get("servers") else "@open:mcp-catalog"),
     ]
     return out
 

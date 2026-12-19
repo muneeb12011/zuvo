@@ -87,6 +87,10 @@ class _Base:
             parts.append(json.dumps(res["structuredContent"])[:8000])
         return "\n".join(parts) or "(no output)", not res.get("isError", False)
 
+    @property
+    def alive(self) -> bool:
+        return True
+
     def close(self) -> None:
         pass
 
@@ -106,16 +110,22 @@ class StdioMCP(_Base):
         super().__init__(name, timeout)
         exe = shutil.which(command) or command  # resolves npx -> npx.cmd on Windows
         full_env = {**os.environ, **(env or {})}
-        self.proc = subprocess.Popen(
-            [exe, *args],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=full_env,
-            cwd=cwd,
-            creationflags=NO_WINDOW,
-            bufsize=0,
-        )
+        try:
+            self.proc = subprocess.Popen(
+                [exe, *args],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=full_env,
+                cwd=cwd or None,
+                creationflags=NO_WINDOW,
+                bufsize=0,
+            )
+        except FileNotFoundError as e:
+            raise MCPError(f"{name}: '{command}' was not found on this PC") from e
+        except OSError as e:
+            raise MCPError(f"{name}: couldn't start '{command}': {e}") from e
+        self._closed = False
         self._pending: dict[int, dict] = {}
         self._events: dict[int, threading.Event] = {}
         self._lock = threading.Lock()
@@ -142,7 +152,16 @@ class StdioMCP(_Base):
                     ev.set()
             elif mid is not None and "method" in msg:
                 # Server -> client request (e.g. ping). Answer with an empty result.
-                self._write({"jsonrpc": "2.0", "id": mid, "result": {}})
+                try:
+                    self._write({"jsonrpc": "2.0", "id": mid, "result": {}})
+                except (MCPError, OSError):
+                    break
+        # stdout closed: the server exited. Wake every waiting request now instead of letting each one sit out
+        # its whole timeout; request() then reports the exit with the server's last words.
+        with self._lock:
+            waiting = list(self._events.values())
+        for ev in waiting:
+            ev.set()
 
     def _read_stderr(self) -> None:
         assert self.proc.stderr
@@ -164,10 +183,19 @@ class StdioMCP(_Base):
             self._events[mid] = ev
         self._write({"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}})
         if not ev.wait(self.timeout):
+            with self._lock:
+                self._events.pop(mid, None)
             raise MCPError(f"{self.name}: '{method}' timed out after {self.timeout:.0f}s")
         with self._lock:
-            msg = self._pending.pop(mid)
+            msg = self._pending.pop(mid, None)
             self._events.pop(mid, None)
+        if msg is None:  # woken because the process ended
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            tail = " | ".join(t for t in self._stderr_tail[-5:] if t)
+            raise MCPError(f"{self.name} exited (code {self.proc.poll()})" + (f". Last output: {tail}" if tail else ""))
         if "error" in msg:
             raise MCPError(f"{self.name}: {msg['error'].get('message', msg['error'])}")
         return msg.get("result", {})
@@ -175,9 +203,28 @@ class StdioMCP(_Base):
     def notify(self, method: str, params: dict | None = None) -> None:
         self._write({"jsonrpc": "2.0", "method": method, "params": params or {}})
 
+    @property
+    def alive(self) -> bool:
+        return not self._closed and self.proc.poll() is None
+
     def close(self) -> None:
-        if self.proc.poll() is None:
+        """Stop the server and everything it started. `npx`/`uvx` run the real server as a child process, and
+        terminating only the launcher would leave that child running, so on Windows the whole tree goes."""
+        self._closed = True
+        if self.proc.poll() is not None:
+            return
+        if os.name == "nt":
+            try:
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                               timeout=10, creationflags=NO_WINDOW)
+            except (OSError, subprocess.SubprocessError):
+                self.proc.kill()
+        else:
             self.proc.terminate()
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
 
 
 class HttpMCP(_Base):
@@ -233,3 +280,13 @@ class HttpMCP(_Base):
             self._post({"jsonrpc": "2.0", "method": method, "params": params or {}}).close()
         except MCPError:
             pass
+
+    def close(self) -> None:
+        """End the session politely (the spec's DELETE), so the server can free it at once."""
+        if not self.session_id:
+            return
+        try:
+            requests.delete(self.url, headers={**self.headers, "Mcp-Session-Id": self.session_id}, timeout=3)
+        except requests.RequestException:
+            pass
+        self.session_id = None

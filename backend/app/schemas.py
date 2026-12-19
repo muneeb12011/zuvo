@@ -252,6 +252,15 @@ HUD_ACTIONS = Literal[
     "office_app_delete",
     "office_playbook_delete",
     "office_playbook_run",
+    # MCP servers screen (mcp-ui.ts, main._mcp_action).
+    "mcp_view",
+    "mcp_test",
+    "mcp_save",
+    "mcp_enable",
+    "mcp_remove",
+    "mcp_tool",
+    "mcp_confirm",
+    "mcp_reconnect",
 ]
 
 

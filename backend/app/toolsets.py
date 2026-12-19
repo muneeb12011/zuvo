@@ -365,6 +365,12 @@ def named_tool_groups(text: str, tools: dict[str, Tool], allow_gui: bool = True)
     return out
 
 
+def _integration_about(group: str) -> str:
+    from . import integrations
+
+    return integrations.about(group)
+
+
 def meta_spec(groups: dict[str, list[Tool]], enabled: set[str]) -> ToolSpec | None:
     off = {g: ts for g, ts in groups.items() if g not in enabled}
     if not off:
@@ -373,6 +379,8 @@ def meta_spec(groups: dict[str, list[Tool]], enabled: set[str]) -> ToolSpec | No
     for g, ts in sorted(off.items()):
         if g in GROUP_HELP:
             desc = GROUP_HELP[g]
+        elif _integration_about(g):
+            desc = f"{len(ts)} tools: {_integration_about(g)}"
         else:
             first = ts[0].description.split("] ", 1)[-1].split(".")[0][:90]
             desc = f"{len(ts)} tools from the {g} integration, e.g. {first}"
