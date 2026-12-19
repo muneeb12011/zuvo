@@ -27,6 +27,7 @@ import logging
 import re
 import time
 import uuid
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -938,6 +939,42 @@ class TogetherProvider(OpenAIProvider):
     _default_vision = False
 
 
+class ZuvoProvider(OpenAIProvider):
+    """Zuvo's own free brain (relay/zuvo-brain): an OpenAI-compatible relay in front of free model tiers, so a user
+    with no key, or only dead keys, still gets answers. It authenticates with this install's random id (no account,
+    nothing personal) and sits after every key the user saved, before Ollama."""
+
+    name = "zuvo"
+    label = "Zuvo free brain"
+    _prefix = "ZUVO_BRAIN"
+    _default_vision = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.api_key = install_id() if self.base else ""
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.base.startswith("https://") and self.api_key)
+
+
+def install_id() -> str:
+    """A random id for this install (32 hex), made once. It identifies a PC to the free brain's rate limits only."""
+    f = Path(config.DATA_DIR) / "install_id"
+    try:
+        got = f.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"[a-f0-9]{32}", got):
+            return got
+    except OSError:
+        pass
+    new = uuid.uuid4().hex
+    try:
+        f.write_text(new, encoding="utf-8")
+    except OSError:
+        logger.debug("couldn't save the install id", exc_info=True)
+    return new
+
+
 # ============================================================ Anthropic (Claude)
 
 _ANTHROPIC_API = "https://api.anthropic.com/v1"
@@ -1286,6 +1323,7 @@ _REGISTRY = {
     "cerebras": CerebrasProvider,
     "xai": XAIProvider,
     "together": TogetherProvider,
+    "zuvo": ZuvoProvider,
     "ollama": OllamaProvider,
 }
 

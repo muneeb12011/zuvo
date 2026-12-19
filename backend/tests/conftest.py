@@ -20,6 +20,15 @@ def _no_live_model_probe(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_free_brain(monkeypatch):
+    """Zuvo's free brain (a real Cloudflare relay) is off in tests: no network calls, and the brain orders tests
+    expect stay the same. tests/test_zuvo_brain.py turns it on with a fake address."""
+    from app import config
+
+    monkeypatch.setattr(config, "ZUVO_BRAIN_BASE_URL", "", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _private_security_files(tmp_path, monkeypatch):
     """The action log and tool policy write to the data folder; keep tests out of the real one."""
     from app import audit, policy

@@ -317,7 +317,7 @@ function brainRowNode(row: BrainRow): HTMLLIElement {
 
     const buttons = brainNode("div", "row");
     buttons.append(brainButton("Test", "test", "ghost"));
-    buttons.append(brainButton(row.id === "ollama" ? "Get Ollama" : "Get a key", "getkey", "ghost"));
+    if (row.key_url) buttons.append(brainButton(row.id === "ollama" ? "Get Ollama" : "Get a key", "getkey", "ghost"));
     if (row.needs_key && row.has_key) {
       buttons.append(brainButton(brainUi.removing === row.id ? "Remove it?" : "Remove key", "remove", "ghost"));
     }

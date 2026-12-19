@@ -112,6 +112,12 @@ CEREBRAS_API_KEY = _get("CEREBRAS_API_KEY")  # free tier, very fast: https://clo
 CEREBRAS_BASE_URL = _get("CEREBRAS_BASE_URL", "https://api.cerebras.ai/v1").rstrip("/")
 CEREBRAS_MODEL = _get("CEREBRAS_MODEL", "gpt-oss-120b")
 
+# Zuvo's own free brain (relay/zuvo-brain, a Cloudflare Worker): used when no key of the user's works, so a new
+# install answers on day one. ZUVO_BRAIN_URL="" (or "zuvo" in LLM_OFF) turns it off. Auth is the install id.
+ZUVO_BRAIN_DEFAULT = "https://zuvo-brain.zuvo-ai.workers.dev/v1"  # relay/zuvo-brain on Cloudflare
+ZUVO_BRAIN_BASE_URL = _get("ZUVO_BRAIN_URL", ZUVO_BRAIN_DEFAULT).rstrip("/")
+ZUVO_BRAIN_MODEL = _get("ZUVO_BRAIN_MODEL", "auto")
+
 XAI_API_KEY = _get("XAI_API_KEY")  # Grok, paid: https://console.x.ai
 XAI_BASE_URL = _get("XAI_BASE_URL", "https://api.x.ai/v1").rstrip("/")
 XAI_MODEL = _get("XAI_MODEL", "grok-4-fast")

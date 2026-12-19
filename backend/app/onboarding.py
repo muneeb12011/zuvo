@@ -179,6 +179,23 @@ PROVIDERS: list[dict] = [
         "note": "GPT models, or any OpenAI-compatible endpoint such as LM Studio (change the address).",
     },
     {
+        "id": "zuvo",
+        "label": "Zuvo free brain",
+        "free": True,
+        "key_attr": None,
+        "key_env": None,
+        "model_attr": "ZUVO_BRAIN_MODEL",
+        "model_env": "ZUVO_BRAIN_MODEL",
+        "default_model": "auto",
+        "base_attr": None,
+        "base_env": None,
+        "base_editable": False,
+        "key_url": "",
+        "note": "No key needed. Answers when none of your own keys work, through free AI tiers (Gemini, Groq, "
+                "Cloudflare). Shared daily limits; your own key is always used first. Free tiers may use requests "
+                "to improve their models: switch it off here if you'd rather not.",
+    },
+    {
         "id": "ollama",
         "label": "Ollama (on this PC)",
         "free": True,
@@ -412,6 +429,18 @@ def _get(url: str, headers: dict | None = None):
         return None, f"Couldn't reach {url.split('/')[2]} ({type(e).__name__}). Check your internet."
 
 
+def _test_zuvo() -> tuple[bool, str]:
+    """One tiny real question through Zuvo's free brain (providers.ZuvoProvider)."""
+    p = providers.ZuvoProvider()
+    if not p.configured:
+        return False, "Zuvo's free brain isn't available in this version."
+    try:
+        turn = p.complete("Reply with one word.", [{"role": "user", "text": "Say OK."}], [])
+    except providers.ProviderError as e:
+        return False, f"Zuvo's free brain didn't answer: {str(e)[:160]}"
+    return True, f"Zuvo's free brain answered ({turn.model or 'auto'})."
+
+
 def _test_ollama(host: str, model: str) -> tuple[bool, str, list[str]]:
     host = host.rstrip("/")
     resp, err = _get(f"{host}/api/tags")
@@ -486,6 +515,8 @@ def check_provider(pid: str, key: str = "", model: str = "", base: str = "") -> 
     label = spec["label"]
     model = (model or getattr(config, spec["model_attr"], "") or spec["default_model"]).strip()
     out["model"] = model
+    if pid == "zuvo":
+        return done(*_test_zuvo())
     if pid == "ollama":
         ok, msg, names = _test_ollama(base or config.OLLAMA_HOST, model or config.OLLAMA_TEXT_MODEL)
         out["installed"] = names

@@ -124,6 +124,7 @@ def test_state_never_exposes_a_full_key_and_lists_enabled_first(monkeypatch):
         "cerebras",
         "xai",
         "together",
+        "zuvo",
     }
 
 
