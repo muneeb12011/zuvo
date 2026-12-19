@@ -9,7 +9,9 @@
 
 const UPSTREAMS = {
   gemini: { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key: "GEMINI_KEY",
-            model: "gemini-2.5-flash", vision: true },
+            // Google retires fixed model names for new keys (gemini-2.5-flash 404s since late 2026), so use its
+            // "latest" aliases, tried in order: a 404 moves to the next model before the next upstream.
+            models: ["gemini-flash-latest", "gemini-flash-lite-latest"], vision: true },
   groq: { url: "https://api.groq.com/openai/v1/chat/completions", key: "GROQ_KEY",
           model: "llama-3.3-70b-versatile", vision: false },
   cerebras: { url: "https://api.cerebras.ai/v1/chat/completions", key: "CEREBRAS_KEY",
@@ -35,20 +37,25 @@ function textOnly(messages) {
 }
 
 async function viaHttp(name, up, env, body) {
-  const payload = { ...body, model: up.model, messages: up.vision ? body.messages : textOnly(body.messages) };
-  const r = await fetch(up.url, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${env[up.key]}` },
-    body: JSON.stringify(payload),
-  });
-  if (r.ok) {
-    const data = await r.json();
-    data.model = `${name}/${data.model || up.model}`;
-    return { ok: true, data };
+  let why = "";
+  for (const model of up.models || [up.model]) {
+    const payload = { ...body, model, messages: up.vision ? body.messages : textOnly(body.messages) };
+    const r = await fetch(up.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${env[up.key]}` },
+      body: JSON.stringify(payload),
+    });
+    if (r.ok) {
+      const data = await r.json();
+      data.model = `${name}/${data.model || model}`;
+      return { ok: true, data };
+    }
+    let detail = "";
+    try { detail = (await r.text()).replace(/\s+/g, " ").slice(0, 120); } catch { /* ignore */ }
+    why = `${name} ${model} ${r.status} ${detail}`.trim();
+    if (r.status !== 404) return { ok: false, status: r.status, why };
   }
-  let detail = "";
-  try { detail = (await r.text()).replace(/\s+/g, " ").slice(0, 120); } catch { /* ignore */ }
-  return { ok: false, status: r.status, why: `${name} ${r.status} ${detail}`.trim() };
+  return { ok: false, status: 404, why };
 }
 
 async function viaWorkersAi(env, body) {

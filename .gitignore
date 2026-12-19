@@ -149,3 +149,6 @@ release/
 /publish-beta2.cmd
 /_github-templates/
 /ci-fail.txt
+
+# Wrangler's local cache (Cloudflare account info)
+.wrangler/
