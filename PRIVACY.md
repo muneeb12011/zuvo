@@ -2,7 +2,7 @@
 
 _Last updated: 29 November 2026_
 
-Zuvo is a desktop app that runs on your Windows PC. There is no Zuvo account and no Zuvo server. This page says
+Zuvo is a desktop app that runs on your Windows PC. There is no Zuvo account. The only Zuvo-run service is the optional free brain described below. This page says
 plainly what stays on your PC, what leaves it, and where it goes.
 
 ## What stays on your PC
@@ -22,6 +22,7 @@ Zuvo doesn't collect analytics, usage statistics or telemetry, and it doesn't se
 | When you... | What is sent | Sent to |
 |---|---|---|
 | ask Zuvo anything | your request, recent conversation, and screenshots or screen text it needs for the task | the AI provider **you chose** in Settings (for example Google Gemini, Anthropic Claude, OpenAI, Groq, Mistral, OpenRouter, Together). With Ollama, nothing leaves your PC. |
+| ask Zuvo anything, when none of your own AI keys work | the same request, conversation and screenshots, plus a random install id (no name, no account) | **Zuvo's free brain**: a relay on Cloudflare that passes the request to a free AI tier (Google Gemini, Groq, Cerebras, OpenRouter or Cloudflare Workers AI) and keeps nothing. Free tiers may use requests to improve their models. Your own key is always used first; switch "Zuvo free brain" off in Settings > Brain to never use it. |
 | talk to Zuvo | your voice recording, for speech-to-text | the speech provider you chose (or on-device Whisper, where nothing leaves) |
 | hear Zuvo speak | the reply text | Microsoft Edge's online voices (edge-tts) |
 | connect Gmail, Calendar, Slack, GitHub, Notion, Telegram, WhatsApp, HubSpot... | the calls needed for what you ask (read today's email, send an approved email) | that service, signed in with **your** account and your own app keys |

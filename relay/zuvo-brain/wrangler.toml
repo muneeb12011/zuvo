@@ -1,0 +1,25 @@
+# Zuvo's free brain: an OpenAI-compatible relay on Cloudflare's free Workers plan (see README.md).
+name = "zuvo-brain"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# Cloudflare's own models: the last fallback, no key needed (free daily allocation).
+[ai]
+binding = "AI"
+
+# Per-install and per-IP limits (free). Keys are the install id and the caller's IP.
+[[ratelimits]]
+name = "PER_INSTALL"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "PER_IP"
+namespace_id = "1002"
+simple = { limit = 60, period = 60 }
+
+[vars]
+# Upstreams in order. Each one is used only when its secret is set (wrangler secret put GEMINI_KEY, ...).
+ORDER = "gemini,groq,cerebras,openrouter,workers_ai"
+MAX_BODY_BYTES = "6000000"
