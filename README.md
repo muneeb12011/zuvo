@@ -163,7 +163,7 @@ store download.
 - **Risky file work is rehearsed.** Zuvo can try changes on copies first and show you the result before touching the real
   files.
 - **Your keys are protected.** API keys and sign-ins are encrypted with Windows, and removed from logs.
-- **No tracking.** You don't need an account. [PRIVACY.md](PRIVACY.md) lists what leaves your PC, when, and where it
+- **No tracking.** You don't need an account, and the optional one saves nothing until you agree. [PRIVACY.md](PRIVACY.md) lists what leaves your PC, when, and where it
   goes.
 
 ## How a job runs
@@ -216,12 +216,15 @@ and small fixes are signed so that a changed file is refused. The [user guide](G
 - **Long click-by-click jobs take time.** Zuvo looks, acts and checks at every step.
 - **Websites change.** When a page no longer matches, Zuvo should stop and tell you. Please report it if it doesn't.
 
-## Coming in the next update
+## New in the latest update
+
+These reached Windows PCs in the second update to beta 5. The Mac and Linux builds don't have them yet.
 
 - **Pictures:** describe one, then keep refining it. Add text in any language, resize it or remove a plain background.
 - **Social:** write once and get a version for LinkedIn, X, YouTube, Instagram and more, posted or prepared for you.
 - **Receipts page:** every job with its proof and an undo button.
-- **Optional account:** sign in to carry your chats, memory and khata to another PC.
+- **Optional account:** sign in with Google or GitHub to carry your chats, memory and khata to another PC. Nothing is
+  saved online until you say yes. [PRIVACY.md](PRIVACY.md#your-zuvo-account) says what is saved and how it is protected.
 - **Your data:** back up, download or erase everything from one page.
 - **The program lab:** decompile and test programs inside Zuvo, and recover lost C source code from a program you own.
 
