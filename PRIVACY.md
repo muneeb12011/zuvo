@@ -1,6 +1,6 @@
 # Zuvo privacy policy
 
-_Last updated: 23 December 2026_
+_Last updated: 31 December 2026_
 
 Zuvo is a desktop app that runs on your Windows PC. You don't need an account. The services Zuvo's makers run are optional and described below: the free brain, the skill library and the Zuvo account. This page says
 plainly what stays on your PC, what leaves it, and where it goes.
@@ -18,6 +18,12 @@ Everything Zuvo stores is kept in its data folder, and only there unless you tur
   for a week and dropped at once when the document did not change
 - the live coach (off by default) keeps only counts: tips shown and shortcuts learned. What you type is looked at in
   memory for at most an hour, never stored, and never at all in password boxes or password managers
+- what your voice sounds like, as a set of numbers. Zuvo works this out while you use him, over 2 to 3 days, so he can
+  ignore other people talking in the room. No sound is kept for it. The numbers are encrypted with Windows, never leave
+  your PC and are never in a backup. While he is learning, he also keeps such numbers for other voices that speak to
+  him, so a second regular user can be learned too; those are deleted when they stop coming back (after 10 days, or 4
+  days once he knows your voice). Turn it off in Settings > Listening ("Only listen to
+  me"), which deletes them
 - leads, saved CVs and portfolio links, the knowledge store and feeds
 - the list of people you've messaged or emailed (so nobody gets the same message twice)
 - API keys and connection sign-ins, encrypted with Windows (DPAPI) so they only open for your Windows user
@@ -32,6 +38,7 @@ Zuvo doesn't collect analytics, usage statistics or telemetry, and it doesn't se
 | ask Zuvo anything, when none of your own AI keys work | the same request, conversation and screenshots, plus a random install id (no name, no account) | **Zuvo's free brain**: a relay on Cloudflare that passes the request to a free AI tier (Google Gemini, Groq, Cerebras, OpenRouter or Cloudflare Workers AI) and keeps nothing. Free tiers may use requests to improve their models. Your own key is always used first; switch "Zuvo free brain" off in Settings > Brain to never use it. |
 | have a picture drawn, or changed by the AI | your description, a random install id, and for a change a small copy of that picture (inside 512x512) | **Zuvo's free pictures**: the same Cloudflare relay, drawn by Cloudflare Workers AI. The relay counts how many you made that day and stores no descriptions or pictures. If you chose your own OpenAI or Gemini key on the Pictures page, it goes to them instead (inside 1536x1536). Words, size, crop, light and the other touch-ups never leave your PC. |
 | talk to Zuvo | your voice recording, for speech-to-text | the speech provider you chose (or on-device Whisper, where nothing leaves) |
+| use Zuvo's listening for the first time | nothing about you: one 28 MB voice model file is downloaded | GitHub |
 | hear Zuvo speak | the reply text | Microsoft Edge's online voices (edge-tts) |
 | connect Gmail, Calendar, Slack, GitHub, Notion, Telegram, WhatsApp, HubSpot... | the calls needed for what you ask (read today's email, send an approved email) | that service, signed in with **your** account and your own app keys |
 | post from the Social page | the post you approved, or its text in the address of the site's own post window | that site only |
